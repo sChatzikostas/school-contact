@@ -32,6 +32,11 @@
     document.documentElement.classList.add('sc21-admin-enhanced');
     const rows = [...table.tBodies[0].querySelectorAll('tr[data-sc21-category]')];
     const region = document.querySelector('.sc21-staff-table-region');
+    const selectAll = table.querySelector('#sc21-select-all-staff');
+    const selectionSummary = document.querySelector('.sc21-selection-summary');
+    const selectedCount = selectionSummary?.querySelector('.sc21-selected-count');
+    const clearSelection = selectionSummary?.querySelector('.sc21-clear-selection');
+    const selectedStaffIds = new Set();
     const categoryOptions = [...category.options].map((option) => option.value);
     const availabilityOptions = [...availabilitySelect.options].map((option) => option.value);
     const initialUrl = new URL(window.location.href);
@@ -67,8 +72,8 @@
       return { raw, state: { ...state, search: state.search.trim(), focus } };
     };
     const hasExplicit = (key) => initialUrl.searchParams.has(key);
-    const serverOrderby = sortKeys.includes(initialUrl.searchParams.get('sc21_orderby')) ? initialUrl.searchParams.get('sc21_orderby') : 'name';
-    const serverOrder = initialUrl.searchParams.get('sc21_order')?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    let serverOrderby = sortKeys.includes(initialUrl.searchParams.get('sc21_orderby')) ? initialUrl.searchParams.get('sc21_orderby') : 'name';
+    let serverOrder = initialUrl.searchParams.get('sc21_order')?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
     let transfer = readTransfer();
     if (transfer && (!sameDestination(transfer.state.destination, destinationFromUrl(initialUrl)) || hasExplicit('sc21_search') || (hasExplicit('sc21_category') && transfer.state.category !== category.value) || (hasExplicit('sc21_availability') && transfer.state.availability !== availabilitySelect.value) || (hasExplicit('sc21_orderby') && transfer.state.orderby !== serverOrderby) || (hasExplicit('sc21_order') && transfer.state.order !== serverOrder))) { removeTransfer(); transfer = null; }
     if (transfer && !hasExplicit('sc21_search') && !search.value) search.value = transfer.state.search;
@@ -91,7 +96,19 @@
     };
     const canonicalUrl = (href) => { const url = new URL(href, window.location.origin); url.searchParams.delete('sc21_search'); url.searchParams.set('sc21_category', category.value); url.searchParams.set('sc21_availability', availability); return url; };
     const navigationLinks = [...document.querySelectorAll('.sc21-sort-link, .sc21-staff-actions > a, .sc21-section-heading .button, .sc21-modal-footer-actions a')];
-    const updateNavigationLinks = () => navigationLinks.forEach((link) => { link.href = canonicalUrl(link.href).toString(); });
+    const sortLinks = navigationLinks.filter((link) => link.matches('.sc21-sort-link'));
+    sortLinks.forEach((link) => { link.dataset.sc21SortKey = new URL(link.href, window.location.origin).searchParams.get('sc21_orderby') || 'name'; });
+    const updateNavigationLinks = () => navigationLinks.forEach((link) => {
+      const url = canonicalUrl(link.href);
+      url.searchParams.set('sc21_orderby', serverOrderby);
+      url.searchParams.set('sc21_order', serverOrder.toLowerCase());
+      if (link.matches('.sc21-sort-link')) {
+        const key = link.dataset.sc21SortKey || 'name';
+        url.searchParams.set('sc21_orderby', key);
+        url.searchParams.set('sc21_order', (key === serverOrderby && serverOrder === 'ASC' ? 'DESC' : 'ASC').toLowerCase());
+      }
+      link.href = url.toString();
+    });
     const focusFromLink = (link) => {
       const url = new URL(link.href, window.location.origin);
       if (link.matches('.sc21-sort-link')) return { kind: 'sort', orderby: url.searchParams.get('sc21_orderby') || 'name' };
@@ -105,7 +122,49 @@
       if (mutation.matches('.sc21-delete')) return { kind: 'delete', staffId };
       return staffId ? { kind: 'edit', staffId } : { kind: 'add' };
     };
-    const apply = () => {
+    const selectionInputs = (visibleOnly = false) => rows.map((row) => ({ row, input: row.querySelector('.sc21-staff-selection') })).filter(({ row, input }) => input && (!visibleOnly || !row.hidden));
+    const updateSelection = () => {
+      selectionInputs().forEach(({ input }) => { input.checked = selectedStaffIds.has(input.value); });
+      const visible = selectionInputs(true);
+      const selectedVisible = visible.filter(({ input }) => selectedStaffIds.has(input.value)).length;
+      if (selectAll) {
+        selectAll.checked = visible.length > 0 && selectedVisible === visible.length;
+        selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+        selectAll.disabled = visible.length === 0;
+      }
+      if (selectionSummary) selectionSummary.hidden = selectedStaffIds.size === 0;
+      if (selectedCount) selectedCount.textContent = `Επιλεγμένες εγγραφές: ${selectedStaffIds.size}`;
+    };
+    const sortRows = () => {
+      const sortValue = (row) => {
+        if (serverOrderby === 'availability') return row.querySelector('.is-available') ? '0' : '1';
+        if (serverOrderby === 'category') return row.querySelector('.sc21-staff-category')?.textContent || '';
+        if (serverOrderby === 'details') return row.querySelector('.sc21-staff-details')?.textContent || '';
+        if (serverOrderby === 'email') return row.querySelector('.sc21-staff-email')?.textContent || '';
+        return row.querySelector('.sc21-staff-name')?.textContent || '';
+      };
+      const ordered = rows.slice().sort((first, second) => {
+        const firstValue = sortValue(first); const secondValue = sortValue(second);
+        if (serverOrderby === 'email' && Boolean(firstValue) !== Boolean(secondValue)) return firstValue ? -1 : 1;
+        let comparison = normalize(firstValue).localeCompare(normalize(secondValue), 'el', { numeric: true });
+        if (comparison && serverOrder === 'DESC') comparison *= -1;
+        if (!comparison) comparison = normalize(first.dataset.sc21StaffId || '').localeCompare(normalize(second.dataset.sc21StaffId || ''), 'en');
+        return comparison;
+      });
+      ordered.forEach((row) => table.tBodies[0].append(row));
+      sortLinks.forEach((link) => {
+        const active = link.dataset.sc21SortKey === serverOrderby;
+        const header = link.closest('th');
+        if (active) header?.setAttribute('aria-sort', serverOrder === 'ASC' ? 'ascending' : 'descending'); else header?.removeAttribute('aria-sort');
+        const indicator = link.querySelector('.sc21-sort-indicator'); if (indicator) indicator.textContent = active ? (serverOrder === 'ASC' ? '↑' : '↓') : '↕';
+        const description = link.querySelector('.screen-reader-text'); if (description) description.textContent = active ? (serverOrder === 'ASC' ? 'Αύξουσα ταξινόμηση' : 'Φθίνουσα ταξινόμηση') : 'Επιλέξτε για ταξινόμηση';
+      });
+    };
+    let appliedFilterSignature = null;
+    const apply = (preserveSelection = false) => {
+      const filterSignature = `${search.value.trim()}\u0000${category.value}\u0000${availability}`;
+      if (!preserveSelection && appliedFilterSignature !== null && appliedFilterSignature !== filterSignature) selectedStaffIds.clear();
+      appliedFilterSignature = filterSignature;
       const term = normalize(search.value); let visibleCount = 0;
       rows.forEach((row) => {
         const matches = !term || normalize(row.dataset.sc21Search || '').includes(term);
@@ -118,6 +177,7 @@
       if (empty) empty.hidden = visibleCount !== 0;
       if (clear) clear.hidden = !(search.value.trim() || category.value !== 'all' || availability !== 'all');
       updateNavigationLinks();
+      updateSelection();
     };
     const isVisible = (element) => Boolean(element && !element.hidden && !element.closest('[hidden]') && element.getClientRects().length);
     const controlForFocus = (focus) => {
@@ -153,6 +213,9 @@
     filters.addEventListener('click', (event) => { const button = event.target.closest('button[data-filter]'); if (!button) return; availability = button.dataset.filter; availabilitySelect.value = availability; apply(); });
     clear?.addEventListener('click', (event) => { event.preventDefault(); search.value = ''; category.value = 'all'; availability = 'all'; availabilitySelect.value = 'all'; removeTransfer(); apply(); });
     form.addEventListener('submit', (event) => { event.preventDefault(); apply(); });
+    selectionInputs().forEach(({ input }) => input.addEventListener('change', () => { if (input.checked) selectedStaffIds.add(input.value); else selectedStaffIds.delete(input.value); updateSelection(); }));
+    selectAll?.addEventListener('change', () => { selectionInputs(true).forEach(({ input }) => { if (selectAll.checked) selectedStaffIds.add(input.value); else selectedStaffIds.delete(input.value); }); updateSelection(); });
+    clearSelection?.addEventListener('click', () => { selectedStaffIds.clear(); updateSelection(); });
     const editorForm = editor?.querySelector('form');
     if (editorForm) {
       const summary = editorForm.querySelector('#sc21-editor-validation-summary');
@@ -277,7 +340,22 @@
       };
     }
     document.querySelectorAll('.sc21-quick-action, .sc21-delete, .sc21-staff-editor form').forEach((mutation) => mutation.addEventListener('submit', (event) => { if (event.defaultPrevented) return; returnFocus = validFocus(focusFromMutation(mutation)); writeTransfer(returnFocus); mutation.querySelectorAll('input[name="sc21_enhanced"]').forEach((input) => { input.value = '1'; }); mutation.querySelectorAll('input[name="sc21_search"]').forEach((input) => { input.remove(); }); ['sc21_category', 'sc21_availability'].forEach((name) => { const input = mutation.querySelector(`[name="${name}"]`) || document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = name === 'sc21_category' ? category.value : availability; if (!input.parentNode) mutation.append(input); }); }));
-    navigationLinks.forEach((link) => link.addEventListener('click', (event) => { const url = canonicalUrl(link.href); returnFocus = validFocus(focusFromLink(link)); writeTransfer(returnFocus, { orderby: sortKeys.includes(url.searchParams.get('sc21_orderby')) ? url.searchParams.get('sc21_orderby') : serverOrderby, order: url.searchParams.get('sc21_order')?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC' }, destinationFromUrl(url)); event.preventDefault(); window.location.href = url.toString(); }));
+    navigationLinks.forEach((link) => link.addEventListener('click', (event) => {
+      if (link.matches('.sc21-sort-link')) {
+        event.preventDefault();
+        const key = link.dataset.sc21SortKey || 'name';
+        serverOrder = key === serverOrderby && serverOrder === 'ASC' ? 'DESC' : 'ASC';
+        serverOrderby = key;
+        const url = canonicalUrl(window.location.href);
+        url.searchParams.set('sc21_orderby', serverOrderby);
+        url.searchParams.set('sc21_order', serverOrder.toLowerCase());
+        window.history.replaceState(null, '', url.toString());
+        sortRows();
+        apply(true);
+        return;
+      }
+      const url = canonicalUrl(link.href); returnFocus = validFocus(focusFromLink(link)); writeTransfer(returnFocus, { orderby: sortKeys.includes(url.searchParams.get('sc21_orderby')) ? url.searchParams.get('sc21_orderby') : serverOrderby, order: url.searchParams.get('sc21_order')?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC' }, destinationFromUrl(url)); event.preventDefault(); window.location.href = url.toString();
+    }));
     apply();
     restoreTransfer();
   }

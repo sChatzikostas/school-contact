@@ -115,7 +115,15 @@ html.sc21-tooltip-enhanced .sc21-tooltip-fallback { display: none; }
 .sc21-staff-filters { margin: 0; }
 .sc21-staff-filters input { width: min(320px, 100%); }
 .sc21-staff-filters select { width: auto; }
-.sc21-staff-table-region { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; }
+.sc21-bulk-action-toolbar { display: flex; min-height: 36px; align-items: center; justify-content: flex-end; margin: 0 0 .75rem; padding: .25rem 0; }
+.sc21-bulk-action-toolbar form { margin: 0; }
+#wpbody-content .sc21-action-button { box-sizing: border-box; display: inline-flex; height: 36px; min-height: 36px; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 1px solid; border-radius: 4px; font: inherit; font-weight: 500; line-height: 1; }
+#wpbody-content .sc21-action-button .dashicons { width: 16px; height: 16px; flex: 0 0 16px; font-size: 16px; line-height: 16px; }
+#wpbody-content .sc21-action-button:focus { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 1px #2271b1; }
+#wpbody-content .sc21-action-button--destructive { border-color: #b32d2e; background: #fff7f7; color: #b32d2e; }
+#wpbody-content .sc21-action-button--destructive:hover:not(:disabled), #wpbody-content .sc21-action-button--destructive:focus:not(:disabled) { border-color: #b32d2e; background: #fbeaea; color: #b32d2e; }
+#wpbody-content .sc21-action-button--destructive:disabled { border-color: #dcdcde; background: #f6f7f7; color: #8c8f94; cursor: default; opacity: 1; }
+.sc21-staff-table-region { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; contain: paint; }
 .sc21-staff-table-region:focus { outline: 2px solid #72aee6; outline-offset: 2px; }
 .sc21-staff-table { width: 100%; min-width: 1266px; table-layout: fixed; margin: 0; }
 .sc21-staff-table .sc21-col-selection, .sc21-staff-table .sc21-selection-column { display: none; }
@@ -135,6 +143,10 @@ html.sc21-admin-enhanced .sc21-staff-table .sc21-selection-column input[type="ch
 .sc21-staff-table th:last-child, .sc21-staff-table td:last-child { padding-right: .4rem; padding-left: .4rem; }
 .sc21-staff-table th { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .sc21-staff-table td { vertical-align: middle; }
+.sc21-staff-table tbody tr.is-selected > td { background: #eaf5fb; }
+.sc21-staff-name-link { display: inline-flex; align-items: center; gap: .3rem; font-weight: 600; text-decoration: none; }
+.sc21-staff-name-link:hover, .sc21-staff-name-link:focus { text-decoration: underline; }
+.sc21-staff-name-link .dashicons { width: 16px; height: 16px; font-size: 16px; }
 .sc21-staff-name { font-weight: 600; }
 .sc21-staff-category { color: #50575e; }
 .sc21-staff-details { white-space: normal; }
@@ -157,6 +169,15 @@ html.sc21-admin-enhanced .sc21-staff-table .sc21-selection-column input[type="ch
 .sc21-staff-dialog { width: min(760px, calc(100vw - 2rem)); max-height: calc(100vh - 1rem); padding: 0; overflow: hidden; border: 0; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
 .sc21-staff-dialog[open] { inset: auto; top: 50vh; left: 50vw; margin: 0; transform: translate(-50%, -50%); }
 .sc21-staff-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.sc21-bulk-delete-dialog { width: min(460px, calc(100vw - 2rem)); margin: 0; padding: 0; border: 1px solid #8c8f94; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+.sc21-bulk-delete-dialog[open] { inset: auto; top: 50vh; left: 50vw; transform: translate(-50%, -50%); }
+.sc21-bulk-delete-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.sc21-bulk-delete-dialog-content { padding: 1.25rem 1.5rem; }
+.sc21-bulk-delete-dialog-content h2, .sc21-bulk-delete-dialog-content p { margin: 0; }
+.sc21-bulk-delete-dialog-content p { margin-top: .75rem; }
+.sc21-bulk-delete-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; padding: 1rem 1.5rem; border-top: 1px solid #dcdcde; background: #f6f7f7; }
+.button-danger { border-color: #b32d2e !important; background: #b32d2e !important; }
+.button-danger:hover, .button-danger:focus { border-color: #8a2424 !important; background: #8a2424 !important; }
 .sc21-unsaved-dialog { width: min(460px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 0; border: 1px solid #8c8f94; border-radius: 8px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
 .sc21-unsaved-dialog[open] { inset: auto; top: 50vh; left: 50vw; margin: 0; transform: translate(-50%, -50%); }
 .sc21-unsaved-dialog::backdrop { background: rgba(0, 0, 0, .45); }
@@ -262,4 +283,4 @@ html.sc21-admin-enhanced .sc21-staff-filters { display: flex; align-items: cente
 @media (max-width: 600px) { .sc21-delete-confirmation-content, .sc21-delete-confirmation-actions { padding-right: 1rem; padding-left: 1rem; } .sc21-delete-confirmation-actions { align-items: stretch; flex-direction: column; } .sc21-delete-confirmation-actions .button { width: 100%; } }
 @media (max-width: 782px) { .sc21-section-heading { flex-wrap: wrap; } .sc21-staff-toolbar { align-items: flex-start; flex-direction: column; } .sc21-staff-filters { width: 100%; } }
 @media (max-width: 782px) { .sc21-two-column { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 600px) { .sc21-admin-brand { align-items: flex-start; flex-direction: column; gap: .35rem; } .sc21-form-wrap { margin: 1rem 0; padding: 1rem; } .sc21-form input:not([type]), .sc21-form input[type="text"], .sc21-form input[type="email"], .sc21-form select { min-height: 48px; } .sc21-form-row, .sc21-admin-grid { grid-template-columns: 1fr; } .sc21-form-footer { align-items: stretch; flex-direction: column; } .sc21-form-footer p:last-child, .sc21-form-footer button { width: 100%; } .sc21-staff-filters input, .sc21-staff-filters select { width: 100%; } .sc21-section-heading .button { width: 100%; justify-content: center; } .sc21-quick-action, .sc21-delete { display: block; margin: .5rem 0 0; } .sc21-staff-actions .sc21-quick-action { display: inline; margin: 0; } }
+@media (max-width: 600px) { .sc21-admin-brand { align-items: flex-start; flex-direction: column; gap: .35rem; } .sc21-form-wrap { margin: 1rem 0; padding: 1rem; } .sc21-form input:not([type]), .sc21-form input[type="text"], .sc21-form input[type="email"], .sc21-form select { min-height: 48px; } .sc21-form-row, .sc21-admin-grid { grid-template-columns: 1fr; } .sc21-form-footer { align-items: stretch; flex-direction: column; } .sc21-form-footer p:last-child, .sc21-form-footer button { width: 100%; } .sc21-staff-filters input, .sc21-staff-filters select { width: 100%; } .sc21-section-heading .button { width: 100%; justify-content: center; } #wpbody-content .sc21-action-button { height: 44px; min-height: 44px; } .sc21-quick-action, .sc21-delete { display: block; margin: .5rem 0 0; } .sc21-staff-actions .sc21-quick-action { display: inline; margin: 0; } }

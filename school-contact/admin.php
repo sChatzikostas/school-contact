@@ -7,6 +7,7 @@ add_action( 'admin_enqueue_scripts', 'sc21_admin_assets' );
 add_action( 'admin_post_sc21_save_general', 'sc21_save_general' );
 add_action( 'admin_post_sc21_save_staff', 'sc21_save_staff' );
 add_action( 'admin_post_sc21_delete_staff', 'sc21_delete_staff' );
+add_action( 'admin_post_sc21_bulk_delete_staff', 'sc21_bulk_delete_staff' );
 add_action( 'admin_post_sc21_toggle_staff', 'sc21_toggle_staff' );
 
 function sc21_admin_menu(): void {
@@ -78,10 +79,10 @@ function sc21_staff_context_fields( array $state ): void {
 	printf( '<input type="hidden" name="sc21_enhanced" value="0">' );
 }
 
-function sc21_staff_redirect( string $notice ): void {
+function sc21_staff_redirect( string $notice, array $args = array() ): void {
 	$state = sc21_staff_state( $_POST );
 	$enhanced = '1' === sc21_admin_post_string( 'sc21_enhanced' );
-	sc21_admin_redirect( $notice, 'staff', sc21_staff_state_args( $state, ! $enhanced ) );
+	sc21_admin_redirect( $notice, 'staff', array_merge( sc21_staff_state_args( $state, ! $enhanced ), $args ) );
 }
 
 function sc21_staff_validation_messages(): array {
@@ -382,6 +383,38 @@ function sc21_delete_staff(): void {
 	sc21_staff_redirect( 'staff_deleted' );
 }
 
+function sc21_bulk_delete_staff(): void {
+	sc21_require_admin();
+	check_admin_referer( 'sc21_bulk_delete_staff' );
+	$submitted_ids = isset( $_POST['staff_ids'] ) && is_array( $_POST['staff_ids'] ) ? wp_unslash( $_POST['staff_ids'] ) : array();
+	if ( ! $submitted_ids ) {
+		sc21_staff_redirect( 'staff_error' );
+	}
+	$ids = array();
+	foreach ( $submitted_ids as $submitted_id ) {
+		if ( ! is_string( $submitted_id ) || ! preg_match( '/^[a-f0-9-]{36}$/i', $submitted_id ) ) {
+			sc21_staff_redirect( 'staff_error' );
+		}
+		$ids[] = $submitted_id;
+	}
+	$ids     = array_values( array_unique( $ids ) );
+	$options = sc21_get_options();
+	$found   = array();
+	foreach ( $options['staff'] as $staff ) {
+		if ( is_array( $staff ) && isset( $staff['id'] ) && is_string( $staff['id'] ) && in_array( $staff['id'], $ids, true ) ) {
+			$found[] = $staff['id'];
+		}
+	}
+	if ( count( $found ) !== count( $ids ) ) {
+		sc21_staff_redirect( 'staff_error' );
+	}
+	$options['staff'] = array_values( array_filter( $options['staff'], static fn( $staff ): bool => ! is_array( $staff ) || ! in_array( $staff['id'] ?? '', $ids, true ) ) );
+	if ( ! sc21_update_options( $options ) ) {
+		sc21_staff_redirect( 'persistence_error' );
+	}
+	sc21_staff_redirect( 'staff_bulk_deleted', array( 'sc21_deleted_count' => count( $ids ) ) );
+}
+
 function sc21_has_contextual_validation_feedback( string $notice ): bool {
 	if ( 'general_validation' === $notice ) {
 		return 'settings' === sc21_admin_tab() && (bool) sc21_general_form_errors();
@@ -407,6 +440,14 @@ function sc21_has_contextual_validation_feedback( string $notice ): bool {
 
 function sc21_admin_notice(): void {
 	$notice = isset( $_GET['sc21_notice'] ) && is_string( $_GET['sc21_notice'] ) ? sanitize_key( wp_unslash( $_GET['sc21_notice'] ) ) : '';
+	if ( 'staff_bulk_deleted' === $notice ) {
+		$count = isset( $_GET['sc21_deleted_count'] ) ? absint( $_GET['sc21_deleted_count'] ) : 0;
+		if ( $count ) {
+			$message = 1 === $count ? __( 'Διαγράφηκε 1 εγγραφή προσωπικού.', 'school-contact' ) : sprintf( __( 'Διαγράφηκαν %d εγγραφές προσωπικού.', 'school-contact' ), $count );
+			printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $message ) );
+			return;
+		}
+	}
 	$messages = array(
 		'general_saved'     => __( 'Οι γενικές ρυθμίσεις αποθηκεύτηκαν.', 'school-contact' ),
 		'general_validation'=> __( 'Ελέγξτε τα επισημασμένα πεδία πριν αποθηκεύσετε τις ρυθμίσεις.', 'school-contact' ),
@@ -651,6 +692,8 @@ function sc21_admin_page(): void {
 				<div class="sc21-counts"><span><?php printf( esc_html__( 'Σύνολο: %d', 'school-contact' ), count( $all_staff ) ); ?></span><span class="sc21-available"><?php printf( esc_html__( 'Διαθέσιμοι: %d', 'school-contact' ), $available_count ); ?></span><span class="sc21-unavailable"><?php printf( esc_html__( 'Μη διαθέσιμοι: %d', 'school-contact' ), count( $all_staff ) - $available_count ); ?></span></div>
 				<form class="sc21-staff-filters" method="get"><input type="hidden" name="page" value="sc21-school-communication"><input type="hidden" name="tab" value="staff"><input type="hidden" name="sc21_orderby" value="<?php echo esc_attr( $state['sc21_orderby'] ); ?>"><input type="hidden" name="sc21_order" value="<?php echo esc_attr( strtolower( $state['sc21_order'] ) ); ?>"><label for="sc21-search" class="screen-reader-text"><?php esc_html_e( 'Αναζήτηση προσωπικού', 'school-contact' ); ?></label><input id="sc21-search" name="sc21_search" type="search" value="<?php echo esc_attr( $state['sc21_search'] ); ?>" placeholder="<?php esc_attr_e( 'Αναζήτηση προσωπικού...', 'school-contact' ); ?>"><label for="sc21-category-filter" class="screen-reader-text"><?php esc_html_e( 'Κατηγορία', 'school-contact' ); ?></label><select id="sc21-category-filter" name="sc21_category"><option value="all"><?php esc_html_e( 'Όλες οι κατηγορίες', 'school-contact' ); ?></option><?php foreach ( sc21_categories() as $key => $label ) : ?><option value="<?php echo esc_attr( $key ); ?>" <?php selected( $state['sc21_category'], $key ); ?>><?php echo esc_html( $label ); ?></option><?php endforeach; ?></select><label for="sc21-availability" class="screen-reader-text"><?php esc_html_e( 'Διαθεσιμότητα', 'school-contact' ); ?></label><select id="sc21-availability" name="sc21_availability"><option value="all" <?php selected( $state['sc21_availability'], 'all' ); ?>><?php esc_html_e( 'Όλο το προσωπικό', 'school-contact' ); ?></option><option value="available" <?php selected( $state['sc21_availability'], 'available' ); ?>><?php esc_html_e( 'Διαθέσιμοι', 'school-contact' ); ?></option><option value="unavailable" <?php selected( $state['sc21_availability'], 'unavailable' ); ?>><?php esc_html_e( 'Μη διαθέσιμοι', 'school-contact' ); ?></option></select><?php submit_button( __( 'Φιλτράρισμα', 'school-contact' ), 'secondary', '', false ); ?></form><div class="sc21-toolbar-summary"><p class="sc21-results-count" aria-live="polite"><?php printf( esc_html__( 'Εμφανίζονται %1$d από %2$d εγγραφές', 'school-contact' ), count( $staff_items ), count( $all_staff ) ); ?></p><div class="sc21-selection-summary" hidden aria-live="polite"><p class="sc21-selected-count"></p><button type="button" class="button-link sc21-clear-selection"><?php esc_html_e( 'Κατάργηση επιλογής', 'school-contact' ); ?></button></div><a class="sc21-clear-filters" href="<?php echo esc_url( sc21_admin_url( 'staff', array( 'sc21_orderby' => $state['sc21_orderby'], 'sc21_order' => strtolower( $state['sc21_order'] ) ) ) ); ?>" <?php echo ( '' === $state['sc21_search'] && 'all' === $state['sc21_category'] && 'all' === $state['sc21_availability'] ) ? 'hidden' : ''; ?>><?php esc_html_e( 'Επαναφορά φίλτρων', 'school-contact' ); ?></a></div>
 			</div>
+			<div class="sc21-bulk-action-toolbar" role="toolbar" aria-label="<?php esc_attr_e( 'Ενέργειες επιλεγμένου προσωπικού', 'school-contact' ); ?>"><form id="sc21-bulk-delete-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="sc21_bulk_delete_staff"><?php sc21_staff_context_fields( $state ); wp_nonce_field( 'sc21_bulk_delete_staff' ); ?><button id="sc21-bulk-delete" class="button sc21-action-button sc21-action-button--destructive sc21-bulk-delete" type="button" disabled><span class="dashicons dashicons-trash" aria-hidden="true"></span><span><?php esc_html_e( 'Διαγραφή', 'school-contact' ); ?></span></button></form></div>
+			<dialog id="sc21-bulk-delete-dialog" class="sc21-bulk-delete-dialog" aria-labelledby="sc21-bulk-delete-title" aria-describedby="sc21-bulk-delete-message"><div class="sc21-bulk-delete-dialog-content"><h2 id="sc21-bulk-delete-title"><?php esc_html_e( 'Διαγραφή προσωπικού', 'school-contact' ); ?></h2><p id="sc21-bulk-delete-message"></p></div><div class="sc21-bulk-delete-dialog-actions"><button type="button" class="button sc21-bulk-delete-cancel"><?php esc_html_e( 'Ακύρωση', 'school-contact' ); ?></button><button id="sc21-bulk-delete-confirm" type="submit" form="sc21-bulk-delete-form" class="button button-primary button-danger"></button></div></dialog>
 			<div class="sc21-staff-table-region" role="region" aria-label="<?php esc_attr_e( 'Λίστα προσωπικού σχολικής μονάδας', 'school-contact' ); ?>" tabindex="0">
 				<table class="widefat striped sc21-staff-table"><caption class="screen-reader-text"><?php esc_html_e( 'Λίστα προσωπικού σχολικής μονάδας', 'school-contact' ); ?></caption><colgroup><col class="sc21-col-selection"><col class="sc21-col-name"><col class="sc21-col-category"><col class="sc21-col-details"><col class="sc21-col-emails"><col class="sc21-col-status"><col class="sc21-col-actions"></colgroup><thead><tr><th scope="col" class="sc21-selection-column"><label><input id="sc21-select-all-staff" type="checkbox" aria-label="<?php esc_attr_e( 'Επιλογή όλων των εμφανιζόμενων εγγραφών προσωπικού', 'school-contact' ); ?>"><span class="screen-reader-text"><?php esc_html_e( 'Επιλογή όλων των εμφανιζόμενων εγγραφών προσωπικού', 'school-contact' ); ?></span></label></th><?php sc21_staff_sort_heading( __( 'Ονοματεπώνυμο', 'school-contact' ), 'name', $state ); sc21_staff_sort_heading( __( 'Κατηγορία', 'school-contact' ), 'category', $state ); sc21_staff_sort_heading( __( 'Τμήμα / Ειδικότητα', 'school-contact' ), 'details', $state ); sc21_staff_sort_heading( __( 'Email παραληπτών', 'school-contact' ), 'email', $state ); sc21_staff_sort_heading( __( 'Διαθεσιμότητα', 'school-contact' ), 'availability', $state, 'sc21-status-column' ); ?><th scope="col"><?php esc_html_e( 'Ενέργειες', 'school-contact' ); ?></th></tr></thead><tbody>
 		<tr class="sc21-empty-state"<?php echo empty( $staff_items ) ? '' : ' hidden'; ?>><td colspan="7"><strong><?php echo empty( $all_staff ) ? esc_html__( 'Δεν έχει προστεθεί προσωπικό.', 'school-contact' ) : esc_html__( 'Δεν βρέθηκαν αποτελέσματα.', 'school-contact' ); ?></strong><p><?php echo empty( $all_staff ) ? esc_html__( 'Προσθέστε μέλη του προσωπικού που θα εμφανίζονται ως παραλήπτες στη φόρμα επικοινωνίας.', 'school-contact' ) : esc_html__( 'Δοκιμάστε διαφορετική αναζήτηση ή επαναφέρετε τα φίλτρα.', 'school-contact' ); ?></p></td></tr>

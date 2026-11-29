@@ -36,7 +36,23 @@
     const selectionSummary = document.querySelector('.sc21-selection-summary');
     const selectedCount = selectionSummary?.querySelector('.sc21-selected-count');
     const clearSelection = selectionSummary?.querySelector('.sc21-clear-selection');
+    const bulkDeleteButton = document.querySelector('#sc21-bulk-delete');
+    const bulkDeleteForm = document.querySelector('#sc21-bulk-delete-form');
+    const bulkDeleteDialog = document.querySelector('#sc21-bulk-delete-dialog');
+    const bulkDeleteMessage = document.querySelector('#sc21-bulk-delete-message');
+    const bulkDeleteConfirm = document.querySelector('#sc21-bulk-delete-confirm');
+    const bulkDeleteCancel = document.querySelector('.sc21-bulk-delete-cancel');
     const selectedStaffIds = new Set();
+    rows.forEach((row) => {
+      const name = row.querySelector('.sc21-staff-name');
+      const edit = row.querySelector('.sc21-staff-actions > a');
+      if (!name || !edit) return;
+      const link = document.createElement('a');
+      link.className = 'sc21-staff-name-link'; link.href = edit.href;
+      link.setAttribute('aria-label', `Επεξεργασία μέλους προσωπικού ${name.textContent.trim()}`);
+      const icon = document.createElement('span'); icon.className = 'dashicons dashicons-edit'; icon.setAttribute('aria-hidden', 'true');
+      name.replaceWith(link); link.append(icon, name);
+    });
     const categoryOptions = [...category.options].map((option) => option.value);
     const availabilityOptions = [...availabilitySelect.options].map((option) => option.value);
     const initialUrl = new URL(window.location.href);
@@ -95,7 +111,7 @@
       try { sessionStorage.setItem(stateKey, JSON.stringify(payload)); } catch (_) {}
     };
     const canonicalUrl = (href) => { const url = new URL(href, window.location.origin); url.searchParams.delete('sc21_search'); url.searchParams.set('sc21_category', category.value); url.searchParams.set('sc21_availability', availability); return url; };
-    const navigationLinks = [...document.querySelectorAll('.sc21-sort-link, .sc21-staff-actions > a, .sc21-section-heading .button, .sc21-modal-footer-actions a')];
+    const navigationLinks = [...document.querySelectorAll('.sc21-sort-link, .sc21-staff-name-link, .sc21-staff-actions > a, .sc21-section-heading .button, .sc21-modal-footer-actions a')];
     const sortLinks = navigationLinks.filter((link) => link.matches('.sc21-sort-link'));
     sortLinks.forEach((link) => { link.dataset.sc21SortKey = new URL(link.href, window.location.origin).searchParams.get('sc21_orderby') || 'name'; });
     const updateNavigationLinks = () => navigationLinks.forEach((link) => {
@@ -112,7 +128,7 @@
     const focusFromLink = (link) => {
       const url = new URL(link.href, window.location.origin);
       if (link.matches('.sc21-sort-link')) return { kind: 'sort', orderby: url.searchParams.get('sc21_orderby') || 'name' };
-      if (link.matches('.sc21-staff-actions > a')) return { kind: 'edit', staffId: url.searchParams.get('staff_id') || '' };
+      if (link.matches('.sc21-staff-name-link, .sc21-staff-actions > a')) return { kind: 'edit', staffId: url.searchParams.get('staff_id') || '' };
       if (link.matches('.sc21-section-heading .button')) return { kind: 'add' };
       return returnFocus;
     };
@@ -124,7 +140,7 @@
     };
     const selectionInputs = (visibleOnly = false) => rows.map((row) => ({ row, input: row.querySelector('.sc21-staff-selection') })).filter(({ row, input }) => input && (!visibleOnly || !row.hidden));
     const updateSelection = () => {
-      selectionInputs().forEach(({ input }) => { input.checked = selectedStaffIds.has(input.value); });
+      selectionInputs().forEach(({ row, input }) => { const selected = selectedStaffIds.has(input.value); input.checked = selected; row.classList.toggle('is-selected', selected); });
       const visible = selectionInputs(true);
       const selectedVisible = visible.filter(({ input }) => selectedStaffIds.has(input.value)).length;
       if (selectAll) {
@@ -134,6 +150,7 @@
       }
       if (selectionSummary) selectionSummary.hidden = selectedStaffIds.size === 0;
       if (selectedCount) selectedCount.textContent = `Επιλεγμένες εγγραφές: ${selectedStaffIds.size}`;
+      if (bulkDeleteButton) bulkDeleteButton.disabled = selectedStaffIds.size === 0;
     };
     const sortRows = () => {
       const sortValue = (row) => {
@@ -216,6 +233,29 @@
     selectionInputs().forEach(({ input }) => input.addEventListener('change', () => { if (input.checked) selectedStaffIds.add(input.value); else selectedStaffIds.delete(input.value); updateSelection(); }));
     selectAll?.addEventListener('change', () => { selectionInputs(true).forEach(({ input }) => { if (selectAll.checked) selectedStaffIds.add(input.value); else selectedStaffIds.delete(input.value); }); updateSelection(); });
     clearSelection?.addEventListener('click', () => { selectedStaffIds.clear(); updateSelection(); });
+    const deleteLabels = (count) => count === 1 ? {
+      message: 'Πρόκειται να διαγράψετε 1 επιλεγμένη εγγραφή προσωπικού. Η ενέργεια αυτή δεν μπορεί να αναιρεθεί.',
+      confirm: 'Διαγραφή 1 εγγραφής',
+    } : {
+      message: `Πρόκειται να διαγράψετε ${count} επιλεγμένες εγγραφές προσωπικού. Η ενέργεια αυτή δεν μπορεί να αναιρεθεί.`,
+      confirm: `Διαγραφή ${count} εγγραφών`,
+    };
+    const syncBulkDeleteFields = () => {
+      if (!bulkDeleteForm) return;
+      bulkDeleteForm.querySelectorAll('input[name="staff_ids[]"]').forEach((input) => input.remove());
+      selectedStaffIds.forEach((id) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'staff_ids[]'; input.value = id; bulkDeleteForm.append(input); });
+    };
+    bulkDeleteButton?.addEventListener('click', () => {
+      if (!selectedStaffIds.size || !bulkDeleteDialog?.showModal) return;
+      const labels = deleteLabels(selectedStaffIds.size);
+      if (bulkDeleteMessage) bulkDeleteMessage.textContent = labels.message;
+      if (bulkDeleteConfirm) bulkDeleteConfirm.textContent = labels.confirm;
+      bulkDeleteDialog.showModal();
+    });
+    bulkDeleteCancel?.addEventListener('click', () => bulkDeleteDialog?.close());
+    bulkDeleteDialog?.addEventListener('cancel', (event) => { event.preventDefault(); bulkDeleteDialog.close(); });
+    bulkDeleteDialog?.addEventListener('close', () => bulkDeleteButton?.focus({ preventScroll: true }));
+    bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkDeleteFields(); });
     const editorForm = editor?.querySelector('form');
     if (editorForm) {
       const summary = editorForm.querySelector('#sc21-editor-validation-summary');

@@ -36,6 +36,9 @@
     const selectionSummary = document.querySelector('.sc21-selection-summary');
     const selectedCount = selectionSummary?.querySelector('.sc21-selected-count');
     const clearSelection = selectionSummary?.querySelector('.sc21-clear-selection');
+    const bulkActivateButton = document.querySelector('#sc21-bulk-activate');
+    const bulkDeactivateButton = document.querySelector('#sc21-bulk-deactivate');
+    const bulkToggleForms = [...document.querySelectorAll('.sc21-bulk-toggle-form')];
     const bulkDeleteButton = document.querySelector('#sc21-bulk-delete');
     const bulkDeleteForm = document.querySelector('#sc21-bulk-delete-form');
     const bulkDeleteDialog = document.querySelector('#sc21-bulk-delete-dialog');
@@ -150,6 +153,9 @@
       }
       if (selectionSummary) selectionSummary.hidden = selectedStaffIds.size === 0;
       if (selectedCount) selectedCount.textContent = `Επιλεγμένες εγγραφές: ${selectedStaffIds.size}`;
+      const selectedRows = selectionInputs().filter(({ input }) => selectedStaffIds.has(input.value)).map(({ row }) => row);
+      if (bulkActivateButton) bulkActivateButton.disabled = !selectedRows.some((row) => row.dataset.sc21Active !== '1' && row.dataset.sc21CanActivate === '1');
+      if (bulkDeactivateButton) bulkDeactivateButton.disabled = !selectedRows.some((row) => row.dataset.sc21Active === '1');
       if (bulkDeleteButton) bulkDeleteButton.disabled = selectedStaffIds.size === 0;
     };
     const sortRows = () => {
@@ -240,10 +246,10 @@
       message: `Πρόκειται να διαγράψετε ${count} επιλεγμένες εγγραφές προσωπικού. Η ενέργεια αυτή δεν μπορεί να αναιρεθεί.`,
       confirm: `Διαγραφή ${count} εγγραφών`,
     };
-    const syncBulkDeleteFields = () => {
-      if (!bulkDeleteForm) return;
-      bulkDeleteForm.querySelectorAll('input[name="staff_ids[]"]').forEach((input) => input.remove());
-      selectedStaffIds.forEach((id) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'staff_ids[]'; input.value = id; bulkDeleteForm.append(input); });
+    const syncBulkFields = (bulkForm) => {
+      if (!bulkForm) return;
+      bulkForm.querySelectorAll('input[name="staff_ids[]"]').forEach((input) => input.remove());
+      selectedStaffIds.forEach((id) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'staff_ids[]'; input.value = id; bulkForm.append(input); });
     };
     bulkDeleteButton?.addEventListener('click', () => {
       if (!selectedStaffIds.size || !bulkDeleteDialog?.showModal) return;
@@ -255,7 +261,8 @@
     bulkDeleteCancel?.addEventListener('click', () => bulkDeleteDialog?.close());
     bulkDeleteDialog?.addEventListener('cancel', (event) => { event.preventDefault(); bulkDeleteDialog.close(); });
     bulkDeleteDialog?.addEventListener('close', () => bulkDeleteButton?.focus({ preventScroll: true }));
-    bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkDeleteFields(); });
+    bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
+    bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkDeleteForm); });
     const editorForm = editor?.querySelector('form');
     if (editorForm) {
       const summary = editorForm.querySelector('#sc21-editor-validation-summary');

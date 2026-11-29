@@ -115,16 +115,22 @@ html.sc21-tooltip-enhanced .sc21-tooltip-fallback { display: none; }
 .sc21-staff-filters { margin: 0; }
 .sc21-staff-filters input { width: min(320px, 100%); }
 .sc21-staff-filters select { width: auto; }
-.sc21-bulk-action-toolbar { display: flex; min-height: 36px; align-items: center; justify-content: flex-end; margin: 0 0 .75rem; padding: .25rem 0; }
+.sc21-bulk-action-toolbar { display: flex; min-height: 36px; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin: 0 0 .75rem; padding: .25rem 0; }
 .sc21-bulk-action-toolbar form { margin: 0; }
+.sc21-bulk-action-toolbar .sc21-bulk-delete-form { margin-left: auto; }
 #wpbody-content .sc21-action-button { box-sizing: border-box; display: inline-flex; height: 36px; min-height: 36px; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 1px solid; border-radius: 4px; font: inherit; font-weight: 500; line-height: 1; }
 #wpbody-content .sc21-action-button .dashicons { width: 16px; height: 16px; flex: 0 0 16px; font-size: 16px; line-height: 16px; }
 #wpbody-content .sc21-action-button:focus { outline: 2px solid transparent; outline-offset: 2px; box-shadow: 0 0 0 1px #2271b1; }
+#wpbody-content .sc21-action-button--activate { border-color: #008a20; background: #f0faf1; color: #006b1b; }
+#wpbody-content .sc21-action-button--activate:hover:not(:disabled), #wpbody-content .sc21-action-button--activate:focus:not(:disabled) { border-color: #008a20; background: #e5f5e6; color: #006b1b; }
+#wpbody-content .sc21-action-button--deactivate { border-color: #50575e; background: #fff; color: #2c3338; }
+#wpbody-content .sc21-action-button--deactivate:hover:not(:disabled), #wpbody-content .sc21-action-button--deactivate:focus:not(:disabled) { border-color: #2c3338; background: #f0f0f1; color: #1d2327; }
 #wpbody-content .sc21-action-button--destructive { border-color: #b32d2e; background: #fff7f7; color: #b32d2e; }
 #wpbody-content .sc21-action-button--destructive:hover:not(:disabled), #wpbody-content .sc21-action-button--destructive:focus:not(:disabled) { border-color: #b32d2e; background: #fbeaea; color: #b32d2e; }
-#wpbody-content .sc21-action-button--destructive:disabled { border-color: #dcdcde; background: #f6f7f7; color: #8c8f94; cursor: default; opacity: 1; }
+#wpbody-content .sc21-action-button:disabled, #wpbody-content .sc21-action-button:disabled .dashicons, #wpbody-content .sc21-action-button:disabled .dashicons::before { border-color: #dcdcde; background: #f6f7f7; color: #8c8f94 !important; cursor: default; opacity: 1; }
+#wpbody-content button.sc21-action-button:disabled > span.dashicons, #wpbody-content button.sc21-action-button:disabled > span.dashicons::before { color: #8c8f94 !important; }
 .sc21-staff-table-region { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; contain: paint; }
-.sc21-staff-table-region:focus { outline: 2px solid #72aee6; outline-offset: 2px; }
+.sc21-staff-table-region:focus { outline: 2px solid #72aee6; outline-offset: -2px; }
 .sc21-staff-table { width: 100%; min-width: 1266px; table-layout: fixed; margin: 0; }
 .sc21-staff-table .sc21-col-selection, .sc21-staff-table .sc21-selection-column { display: none; }
 html.sc21-admin-enhanced .sc21-staff-table .sc21-col-selection { display: table-column; width: 46px; }
@@ -135,6 +141,13 @@ html.sc21-admin-enhanced .sc21-staff-table .sc21-selection-column { display: tab
 .sc21-staff-table .sc21-col-emails { width: calc(34.2105% - 150.5263px); }
 .sc21-staff-table .sc21-col-status { width: 150px; }
 .sc21-staff-table .sc21-col-actions { width: 310px; }
+html.sc21-admin-enhanced .sc21-staff-table { min-width: 1050px; }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-actions, html.sc21-admin-enhanced .sc21-staff-table .sc21-actions-column { display: none; }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-name { width: calc(23% - 42.78px); }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-category { width: calc(18% - 33.48px); }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-details { width: calc(24% - 44.64px); }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-emails { width: calc(35% - 65.1px); }
+html.sc21-admin-enhanced .sc21-staff-table .sc21-col-status { width: 140px; }
 .sc21-staff-table th, .sc21-staff-table td { padding: .4rem .6rem; overflow-wrap: break-word; }
 .sc21-staff-table th.sc21-selection-column, .sc21-staff-table td.sc21-selection-column { vertical-align: middle; }
 .sc21-staff-table .sc21-selection-column input[type="checkbox"] { display: block; margin: 0 auto; }
@@ -151,7 +164,7 @@ html.sc21-admin-enhanced .sc21-staff-table .sc21-selection-column input[type="ch
 .sc21-staff-category { color: #50575e; }
 .sc21-staff-details { white-space: normal; }
 .sc21-staff-email { overflow-wrap: anywhere; }
-.sc21-staff-table th.sc21-status-column, .sc21-staff-table td:nth-child(6) { text-align: center; }
+.sc21-staff-table th.sc21-status-column, .sc21-staff-table td.sc21-status-column { text-align: center; }
 .sc21-selection-summary { display: flex; align-items: center; gap: .75rem; margin: 0; }
 .sc21-selection-summary[hidden] { display: none; }
 .sc21-selection-summary p { margin: 0; }
@@ -268,6 +281,7 @@ html.sc21-admin-enhanced .sc21-staff-filters { display: flex; align-items: cente
 .sc21-live-filters { flex: 0 0 auto; }
 .sc21-toolbar-summary { display: flex; align-items: center; justify-content: space-between; min-height: 1.5em; gap: 1rem; }
 .sc21-toolbar-summary { flex-basis: 100%; }
+html.sc21-admin-enhanced .sc21-selection-summary[hidden] { display: flex; visibility: hidden; }
 .sc21-clear-filters { color: #2271b1; text-decoration: none; }
 .sc21-clear-filters:hover, .sc21-clear-filters:focus { color: #135e96; text-decoration: underline; }
 .sc21-clear-filters[hidden] { display: none !important; }
@@ -281,6 +295,6 @@ html.sc21-admin-enhanced .sc21-staff-filters { display: flex; align-items: cente
 .sc21-admin .sc21-staff-table tbody tr[hidden] { display: none !important; }
 @media (max-width: 600px) { .sc21-staff-dialog .sc21-admin-grid { grid-template-columns: 1fr; } .sc21-staff-dialog .sc21-staff-editor { padding: 0; } .sc21-modal-header, .sc21-modal-body, .sc21-modal-footer, .sc21-unsaved-dialog-content, .sc21-unsaved-dialog-actions { padding-left: 1rem; padding-right: 1rem; } .sc21-modal-footer { align-items: flex-start; flex-direction: column; } .sc21-modal-footer-actions { width: 100%; justify-content: flex-end; } .sc21-unsaved-dialog-actions { align-items: stretch; } .sc21-unsaved-dialog-actions .button { width: 100%; } }
 @media (max-width: 600px) { .sc21-delete-confirmation-content, .sc21-delete-confirmation-actions { padding-right: 1rem; padding-left: 1rem; } .sc21-delete-confirmation-actions { align-items: stretch; flex-direction: column; } .sc21-delete-confirmation-actions .button { width: 100%; } }
-@media (max-width: 782px) { .sc21-section-heading { flex-wrap: wrap; } .sc21-staff-toolbar { align-items: flex-start; flex-direction: column; } .sc21-staff-filters { width: 100%; } }
+@media (max-width: 782px) { .sc21-section-heading { flex-wrap: wrap; } .sc21-staff-toolbar { align-items: flex-start; flex-direction: column; } .sc21-staff-filters { width: 100%; } html.sc21-admin-enhanced .sc21-toolbar-summary { min-height: 4.5rem; align-content: flex-start; } html.sc21-admin-enhanced .sc21-selection-summary { min-height: 1.5em; flex-basis: 100%; flex-wrap: wrap; } }
 @media (max-width: 782px) { .sc21-two-column { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .sc21-admin-brand { align-items: flex-start; flex-direction: column; gap: .35rem; } .sc21-form-wrap { margin: 1rem 0; padding: 1rem; } .sc21-form input:not([type]), .sc21-form input[type="text"], .sc21-form input[type="email"], .sc21-form select { min-height: 48px; } .sc21-form-row, .sc21-admin-grid { grid-template-columns: 1fr; } .sc21-form-footer { align-items: stretch; flex-direction: column; } .sc21-form-footer p:last-child, .sc21-form-footer button { width: 100%; } .sc21-staff-filters input, .sc21-staff-filters select { width: 100%; } .sc21-section-heading .button { width: 100%; justify-content: center; } #wpbody-content .sc21-action-button { height: 44px; min-height: 44px; } .sc21-quick-action, .sc21-delete { display: block; margin: .5rem 0 0; } .sc21-staff-actions .sc21-quick-action { display: inline; margin: 0; } }

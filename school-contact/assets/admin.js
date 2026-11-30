@@ -47,6 +47,11 @@
     const bulkDeleteMessage = document.querySelector('#sc21-bulk-delete-message');
     const bulkDeleteConfirm = document.querySelector('#sc21-bulk-delete-confirm');
     const bulkDeleteCancel = document.querySelector('.sc21-bulk-delete-cancel');
+    const importButton = document.querySelector('#sc21-open-import');
+    const importDialog = document.querySelector('#sc21-import-dialog');
+    const importFile = document.querySelector('#sc21-staff-workbook');
+    const importClose = document.querySelector('.sc21-import-close');
+    const importCancel = document.querySelector('.sc21-import-cancel');
     const selectedStaffIds = new Set();
     rows.forEach((row) => {
       const name = row.querySelector('.sc21-staff-name');
@@ -116,7 +121,7 @@
       try { sessionStorage.setItem(stateKey, JSON.stringify(payload)); } catch (_) {}
     };
     const canonicalUrl = (href) => { const url = new URL(href, window.location.origin); url.searchParams.delete('sc21_search'); url.searchParams.set('sc21_category', category.value); url.searchParams.set('sc21_availability', availability); return url; };
-    const navigationLinks = [...document.querySelectorAll('.sc21-sort-link, .sc21-staff-name-link, .sc21-staff-actions > a, .sc21-section-heading .button, .sc21-modal-footer-actions a')];
+    const navigationLinks = [...document.querySelectorAll('.sc21-sort-link, .sc21-staff-name-link, .sc21-staff-actions > a, .sc21-section-heading a.button, .sc21-modal-footer-actions a')];
     const sortLinks = navigationLinks.filter((link) => link.matches('.sc21-sort-link'));
     sortLinks.forEach((link) => { link.dataset.sc21SortKey = new URL(link.href, window.location.origin).searchParams.get('sc21_orderby') || 'name'; });
     const updateNavigationLinks = () => navigationLinks.forEach((link) => {
@@ -264,6 +269,13 @@
     bulkDeleteCancel?.addEventListener('click', () => bulkDeleteDialog?.close());
     bulkDeleteDialog?.addEventListener('cancel', (event) => { event.preventDefault(); bulkDeleteDialog.close(); });
     bulkDeleteDialog?.addEventListener('close', () => bulkDeleteButton?.focus({ preventScroll: true }));
+    if (importButton && importDialog?.showModal) {
+      importButton.addEventListener('click', () => { importDialog.showModal(); importFile?.focus(); });
+      importClose?.addEventListener('click', () => importDialog.close());
+      importCancel?.addEventListener('click', () => importDialog.close());
+      importDialog.addEventListener('cancel', (event) => { event.preventDefault(); importDialog.close(); });
+      importDialog.addEventListener('close', () => importButton.focus({ preventScroll: true }));
+    }
     bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
     bulkExportForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });
     bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkDeleteForm); });

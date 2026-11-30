@@ -2,6 +2,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
+const SC21_EXCEL_UPLOAD_MAX_BYTES          = 2097152;
+const SC21_EXCEL_UPLOAD_MAX_ROWS           = 500;
+const SC21_EXCEL_UPLOAD_MAX_ARCHIVE_ENTRIES = 100;
+const SC21_EXCEL_UPLOAD_MAX_UNCOMPRESSED_BYTES = 16777216;
+const SC21_EXCEL_UPLOAD_MAX_XML_PART_BYTES = 4194304;
+
 /**
  * Returns a localized explanation when the optional Excel runtime cannot run.
  */
@@ -45,6 +51,225 @@ function sc21_excel_load_dependencies(): bool {
 	$loaded = class_exists( 'PhpOffice\\PhpSpreadsheet\\Spreadsheet' );
 
 	return $loaded;
+}
+
+/**
+ * Returns a bounded, safe upload descriptor or a localized WP_Error code.
+ *
+ * @return array{name: string, tmp_name: string, size: int}|WP_Error
+ */
+function sc21_excel_uploaded_file() {
+	if ( ! isset( $_FILES['sc21_staff_workbook'] ) || ! is_array( $_FILES['sc21_staff_workbook'] ) ) {
+		return new WP_Error( 'missing_file' );
+	}
+
+	$file = $_FILES['sc21_staff_workbook'];
+	if ( ! isset( $file['error'], $file['name'], $file['tmp_name'], $file['size'] ) || ! is_int( $file['error'] ) || ! is_string( $file['name'] ) || ! is_string( $file['tmp_name'] ) || ! is_int( $file['size'] ) ) {
+		return new WP_Error( 'invalid_upload' );
+	}
+	if ( UPLOAD_ERR_OK !== $file['error'] ) {
+		return new WP_Error( 'upload_error' );
+	}
+	if ( $file['size'] < 1 || $file['size'] > SC21_EXCEL_UPLOAD_MAX_BYTES ) {
+		return new WP_Error( 'upload_size' );
+	}
+	if ( 'xlsx' !== strtolower( pathinfo( $file['name'], PATHINFO_EXTENSION ) ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
+		return new WP_Error( 'invalid_upload' );
+	}
+
+	$finfo = function_exists( 'finfo_open' ) ? finfo_open( FILEINFO_MIME_TYPE ) : false;
+	$mime  = false !== $finfo ? finfo_file( $finfo, $file['tmp_name'] ) : false;
+	if ( false !== $finfo ) {
+		finfo_close( $finfo );
+	}
+	if ( is_string( $mime ) && ! in_array( $mime, array( 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream' ), true ) ) {
+		return new WP_Error( 'invalid_upload' );
+	}
+
+	return array( 'name' => $file['name'], 'tmp_name' => $file['tmp_name'], 'size' => $file['size'] );
+}
+
+function sc21_excel_column_number( string $column ): int {
+	$number = 0;
+	foreach ( str_split( $column ) as $letter ) {
+		$number = ( $number * 26 ) + ( ord( $letter ) - 64 );
+	}
+	return $number;
+}
+
+/**
+ * Inspects package structure before PhpSpreadsheet parses any workbook XML.
+ *
+ * @return string Empty when safe; otherwise a localized-error code.
+ */
+function sc21_excel_preflight_xlsx( string $path ): string {
+	$archive = new \ZipArchive();
+	if ( true !== $archive->open( $path, \ZipArchive::RDONLY ) ) {
+		return 'invalid_package';
+	}
+
+	try {
+		if ( $archive->numFiles < 3 || $archive->numFiles > SC21_EXCEL_UPLOAD_MAX_ARCHIVE_ENTRIES || false === $archive->locateName( '[Content_Types].xml' ) || false === $archive->locateName( 'xl/workbook.xml' ) ) {
+			return 'invalid_package';
+		}
+
+		$total_size = 0;
+		for ( $index = 0; $index < $archive->numFiles; $index++ ) {
+			$stat = $archive->statIndex( $index );
+			if ( ! is_array( $stat ) || ! isset( $stat['name'], $stat['size'], $stat['comp_size'] ) || ! is_string( $stat['name'] ) ) {
+				return 'invalid_package';
+			}
+			$name = $stat['name'];
+			$size = (int) $stat['size'];
+			$compressed = (int) $stat['comp_size'];
+			if ( '' === $name || str_starts_with( $name, '/' ) || str_contains( $name, '\\' ) || preg_match( '#(?:^|/)\.\.(?:/|$)#', $name ) || $size < 0 || $size > SC21_EXCEL_UPLOAD_MAX_XML_PART_BYTES ) {
+				return 'unsafe_package';
+			}
+			$total_size += $size;
+			if ( $total_size > SC21_EXCEL_UPLOAD_MAX_UNCOMPRESSED_BYTES || ( $size > 0 && ( 0 === $compressed || $size > ( $compressed * 100 ) ) ) ) {
+				return 'unsafe_package';
+			}
+			if ( str_ends_with( strtolower( $name ), 'vbaproject.bin' ) || str_contains( strtolower( $name ), 'externallinks/' ) ) {
+				return 'unsafe_package';
+			}
+			if ( str_ends_with( strtolower( $name ), '.xml' ) || str_ends_with( strtolower( $name ), '.rels' ) ) {
+				$xml = $archive->getFromIndex( $index );
+				if ( ! is_string( $xml ) || preg_match( '/<!DOCTYPE|<!ENTITY|<\?xml-stylesheet|TargetMode\s*=\s*["\']External["\']/i', $xml ) ) {
+					return 'unsafe_package';
+				}
+				if ( str_starts_with( $name, 'xl/worksheets/' ) && preg_match( '/<dimension[^>]*\bref="([A-Z]+\d+(?::[A-Z]+\d+)?)"/i', $xml, $matches ) ) {
+					$end = substr( $matches[1], strrpos( $matches[1], ':' ) + 1 );
+					if ( ! preg_match( '/^([A-Z]+)(\d+)$/i', $end, $dimension ) || (int) $dimension[2] > ( SC21_EXCEL_UPLOAD_MAX_ROWS + 4 ) || sc21_excel_column_number( strtoupper( $dimension[1] ) ) > 16 ) {
+						return 'worksheet_dimensions';
+					}
+				}
+			}
+		}
+
+		$content_types = $archive->getFromName( '[Content_Types].xml' );
+		if ( ! is_string( $content_types ) || ! str_contains( $content_types, 'spreadsheetml.sheet.main+xml' ) || str_contains( $content_types, 'macroEnabled' ) ) {
+			return 'invalid_package';
+		}
+	} finally {
+		$archive->close();
+	}
+
+	return '';
+}
+
+function sc21_excel_cell_text( \PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, string $coordinate ): string {
+	$value = $sheet->getCell( $coordinate )->getValue();
+	return is_scalar( $value ) ? (string) $value : '';
+}
+
+/**
+ * Reads the approved SchoolContact workbook schema without making any changes.
+ *
+ * @return array{records: array<int, array<string, string|int>>, origin: string}|WP_Error
+ */
+function sc21_inspect_staff_workbook( string $path ) {
+	$preflight_error = sc21_excel_preflight_xlsx( $path );
+	if ( '' !== $preflight_error ) {
+		return new WP_Error( $preflight_error );
+	}
+
+	$spreadsheet = null;
+	try {
+		$reader = new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();
+		$reader->setReadDataOnly( true );
+		$reader->setReadEmptyCells( false );
+		$reader->setIncludeCharts( false );
+		$reader->setLoadSheetsOnly( array( 'Προσωπικό', 'Λίστες' ) );
+		$spreadsheet = $reader->load( $path );
+		$staff = $spreadsheet->getSheetByName( 'Προσωπικό' );
+		$lists = $spreadsheet->getSheetByName( 'Λίστες' );
+		if ( ! $staff || ! $lists ) {
+			return new WP_Error( 'unsupported_schema' );
+		}
+
+		$expected_headers = array( 'Ονοματεπώνυμο *', 'Κατηγορία *', 'Ειδικότητα *', 'Τμήμα', 'Υπηρεσιακό email', 'Εναλλακτικό email', 'Διαθεσιμότητα' );
+		foreach ( $expected_headers as $offset => $header ) {
+			if ( $header !== sc21_excel_cell_text( $staff, \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex( $offset + 1 ) . '4' ) ) {
+				return new WP_Error( 'unsupported_schema' );
+			}
+		}
+		$uuid_header = sc21_excel_cell_text( $staff, 'H4' );
+		if ( '' !== $uuid_header && '_sc21_uuid' !== $uuid_header ) {
+			return new WP_Error( 'unsupported_schema' );
+		}
+		if ( 'SC21_TEMPLATE_VERSION' !== sc21_excel_cell_text( $lists, 'D1' ) || '1' !== sc21_excel_cell_text( $lists, 'E1' ) ) {
+			return new WP_Error( 'unsupported_schema' );
+		}
+
+		$origin_label = sc21_excel_cell_text( $lists, 'D2' );
+		$origin = 'SC21_WORKBOOK_ORIGIN' === $origin_label ? sc21_excel_cell_text( $lists, 'E2' ) : '';
+		if ( '' !== $origin_label && 'SC21_WORKBOOK_ORIGIN' !== $origin_label ) {
+			return new WP_Error( 'unsupported_schema' );
+		}
+		if ( $staff->getHighestRow() > ( SC21_EXCEL_UPLOAD_MAX_ROWS + 4 ) ) {
+			return new WP_Error( 'worksheet_dimensions' );
+		}
+
+		$records = array();
+		$columns = array( 'full_name', 'category', 'specialty', 'classroom', 'official_email', 'alternative_email', 'availability', 'uuid' );
+		for ( $row = 5; $row <= $staff->getHighestDataRow(); $row++ ) {
+			$record = array( 'source_row' => $row );
+			$blank = true;
+			foreach ( $columns as $offset => $field ) {
+				$coordinate = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex( $offset + 1 ) . $row;
+				$cell = $staff->getCell( $coordinate );
+				if ( \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_FORMULA === $cell->getDataType() ) {
+					return new WP_Error( 'formula_cell' );
+				}
+				$value = $cell->getValue();
+				$record[ $field ] = is_scalar( $value ) ? (string) $value : '';
+				if ( $offset < 7 && '' !== trim( $record[ $field ] ) ) {
+					$blank = false;
+				}
+			}
+			if ( $blank ) {
+				continue;
+			}
+			$records[] = $record;
+			if ( count( $records ) > SC21_EXCEL_UPLOAD_MAX_ROWS ) {
+				return new WP_Error( 'row_limit' );
+			}
+		}
+	} catch ( \Throwable $error ) {
+		return new WP_Error( 'unreadable_workbook' );
+	} finally {
+		if ( $spreadsheet instanceof \PhpOffice\PhpSpreadsheet\Spreadsheet ) {
+			$spreadsheet->disconnectWorksheets();
+		}
+	}
+
+	return array( 'records' => $records, 'origin' => $origin );
+}
+
+function sc21_inspect_staff_upload(): void {
+	sc21_require_admin();
+	check_admin_referer( 'sc21_inspect_staff_upload' );
+	if ( ! sc21_excel_load_dependencies() ) {
+		sc21_staff_redirect( 'excel_import_error', array( 'sc21_excel_error' => 'runtime' ) );
+	}
+
+	$file = sc21_excel_uploaded_file();
+	if ( is_wp_error( $file ) ) {
+		sc21_staff_redirect( 'excel_import_error', array( 'sc21_excel_error' => $file->get_error_code() ) );
+	}
+
+	try {
+		$inspection = sc21_inspect_staff_workbook( $file['tmp_name'] );
+	} finally {
+		if ( is_file( $file['tmp_name'] ) ) {
+			@unlink( $file['tmp_name'] );
+		}
+	}
+	if ( is_wp_error( $inspection ) ) {
+		sc21_staff_redirect( 'excel_import_error', array( 'sc21_excel_error' => $inspection->get_error_code() ) );
+	}
+
+	sc21_staff_redirect( 'excel_inspected', array( 'sc21_import_count' => count( $inspection['records'] ) ) );
 }
 
 /**

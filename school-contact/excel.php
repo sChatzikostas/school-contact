@@ -203,31 +203,165 @@ function sc21_create_staff_template_workbook() {
 	return $spreadsheet;
 }
 
-function sc21_download_staff_template(): void {
-	sc21_require_admin();
-	check_admin_referer( 'sc21_download_staff_template' );
+/**
+ * Returns an opaque, installation-local marker for a staff export workbook.
+ *
+ * The value deliberately cannot be used to recover a WordPress salt. It is
+ * stable while the site's canonical URL and salts remain unchanged.
+ */
+function sc21_staff_export_origin_marker(): string {
+	return hash_hmac( 'sha256', 'school-contact-staff-export-v1|' . home_url( '/' ), wp_salt( 'auth' ) );
+}
 
-	if ( ! sc21_excel_load_dependencies() ) {
-		wp_die( esc_html( sc21_excel_dependency_error() ), esc_html__( 'Το Excel δεν είναι διαθέσιμο', 'school-contact' ), array( 'response' => 503 ) );
+/**
+ * Adds exported staff values and private identity metadata to the shared
+ * template workbook. The seven administrator-facing columns remain unchanged.
+ *
+ * @param array<int, array<string, mixed>> $staff_records
+ * @return \PhpOffice\PhpSpreadsheet\Spreadsheet
+ */
+function sc21_create_staff_export_workbook( array $staff_records ) {
+	$spreadsheet = sc21_create_staff_template_workbook();
+	$staff       = $spreadsheet->getSheetByName( 'Προσωπικό' );
+	$lists       = $spreadsheet->getSheetByName( 'Λίστες' );
+
+	if ( ! $staff || ! $lists ) {
+		throw new \RuntimeException( 'The SchoolContact staff workbook structure is unavailable.' );
 	}
 
-	try {
-		$spreadsheet = sc21_create_staff_template_workbook();
-		$writer      = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx( $spreadsheet );
-	} catch ( \Throwable $error ) {
-		wp_die( esc_html__( 'Δεν ήταν δυνατή η δημιουργία του προτύπου Excel. Δοκιμάστε ξανά.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
+	$last_row = max( 104, 4 + count( $staff_records ) );
+	$staff->setCellValueExplicit( 'H4', '_sc21_uuid', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	$staff->getStyle( 'H4' )->applyFromArray( $staff->getStyle( 'G4' )->exportArray() );
+	$staff->getColumnDimension( 'H' )->setVisible( false );
+	$staff->getStyle( 'H5:H' . $last_row )->getNumberFormat()->setFormatCode( \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT );
+
+	if ( $last_row > 104 ) {
+		$staff->getStyle( 'A105:G' . $last_row )->getNumberFormat()->setFormatCode( \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT );
+		$staff->getStyle( 'A105:G' . $last_row )->getAlignment()->setVertical( \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER );
+		$staff->getStyle( 'A105:G' . $last_row )->getBorders()->getAllBorders()->setBorderStyle( \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_HAIR )->setColor( new \PhpOffice\PhpSpreadsheet\Style\Color( 'FFD9E2F3' ) );
+		$staff->getStyle( 'A105:G' . $last_row )->getFill()->setFillType( \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID )->getStartColor()->setRGB( 'FFFFFF' );
+		for ( $row = 106; $row <= $last_row; $row += 2 ) {
+			$staff->getStyle( 'A' . $row . ':G' . $row )->getFill()->setFillType( \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID )->getStartColor()->setRGB( 'F3F8FC' );
+		}
 	}
 
+	$category_labels = sc21_categories();
+	$available_label = __( 'Διαθέσιμος', 'school-contact' );
+	$unavailable_label = __( 'Μη διαθέσιμος', 'school-contact' );
+	foreach ( $staff_records as $index => $record ) {
+		$row = $index + 5;
+		$values = array(
+			(string) ( $record['full_name'] ?? '' ),
+			(string) ( $category_labels[ $record['category'] ?? '' ] ?? '' ),
+			(string) ( $record['specialty'] ?? '' ),
+			(string) ( $record['classroom'] ?? '' ),
+			(string) ( $record['official_email'] ?? '' ),
+			(string) ( $record['alternative_email'] ?? '' ),
+			! empty( $record['active'] ) ? $available_label : $unavailable_label,
+			(string) ( $record['id'] ?? '' ),
+		);
+		foreach ( $values as $column => $value ) {
+			$staff->setCellValueExplicit( \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex( $column + 1 ) . $row, $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+		}
+	}
+
+	$staff->setAutoFilter( 'A4:H' . $last_row );
+	$category_validation = $staff->getDataValidation( 'B5:B' . $last_row );
+	$category_validation->setType( \PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_LIST );
+	$category_validation->setErrorStyle( \PhpOffice\PhpSpreadsheet\Cell\DataValidation::STYLE_STOP );
+	$category_validation->setAllowBlank( false );
+	$category_validation->setShowInputMessage( true );
+	$category_validation->setShowErrorMessage( true );
+	$category_validation->setShowDropDown( true );
+	$category_validation->setErrorTitle( __( 'Μη έγκυρη κατηγορία', 'school-contact' ) );
+	$category_validation->setError( __( 'Επιλέξτε κατηγορία από τη λίστα.', 'school-contact' ) );
+	$category_validation->setPromptTitle( __( 'Κατηγορία', 'school-contact' ) );
+	$category_validation->setPrompt( __( 'Επιλέξτε μία από τις διαθέσιμες κατηγορίες.', 'school-contact' ) );
+	$category_validation->setFormula1( '=SC21_Categories' );
+	$availability_validation = $staff->getDataValidation( 'G5:G' . $last_row );
+	$availability_validation->setType( \PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_LIST );
+	$availability_validation->setErrorStyle( \PhpOffice\PhpSpreadsheet\Cell\DataValidation::STYLE_STOP );
+	$availability_validation->setAllowBlank( true );
+	$availability_validation->setShowInputMessage( true );
+	$availability_validation->setShowErrorMessage( true );
+	$availability_validation->setShowDropDown( true );
+	$availability_validation->setErrorTitle( __( 'Μη έγκυρη διαθεσιμότητα', 'school-contact' ) );
+	$availability_validation->setError( __( 'Επιλέξτε τιμή από τη λίστα.', 'school-contact' ) );
+	$availability_validation->setPromptTitle( __( 'Διαθεσιμότητα', 'school-contact' ) );
+	$availability_validation->setPrompt( __( 'Επιλέξτε Διαθέσιμος ή Μη διαθέσιμος.', 'school-contact' ) );
+	$availability_validation->setFormula1( '=SC21_Availability' );
+
+	$staff->setCellValue( 'A1', 'SchoolContact — Προσωπικό' );
+	$instructions = $spreadsheet->getSheetByName( 'Οδηγίες' );
+	if ( $instructions ) {
+		$instructions->setCellValue( 'A1', 'Οδηγίες επεξεργασίας προσωπικού' );
+		$instructions->setCellValueExplicit( 'A11', 'Το αρχείο περιέχει δεδομένα προσωπικού της σχολικής μονάδας. Διαχειριστείτε το με εμπιστευτικότητα και μην τροποποιείτε τα κρυφά αναγνωριστικά.', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	}
+	$lists->setCellValueExplicit( 'D2', 'SC21_WORKBOOK_ORIGIN', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	$lists->setCellValueExplicit( 'E2', sc21_staff_export_origin_marker(), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	$lists->setCellValueExplicit( 'D3', 'SC21_WORKBOOK_TYPE', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	$lists->setCellValueExplicit( 'E3', 'staff_export', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING );
+	$spreadsheet->addDefinedName( \PhpOffice\PhpSpreadsheet\DefinedName::createInstance( 'SC21_WorkbookOrigin', $lists, '$E$2' ) );
+	$spreadsheet->getProperties()
+		->setTitle( 'SchoolContact — Προσωπικό' )
+		->setDescription( 'Εξαγωγή προσωπικού SchoolContact' )
+		->setKeywords( 'SchoolContact, προσωπικό, εξαγωγή' );
+	$spreadsheet->setActiveSheetIndex( 0 );
+	$staff->setSelectedCell( 'A5' );
+
+	return $spreadsheet;
+}
+
+/**
+ * Resolves a selected export against the current authoritative staff registry.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function sc21_selected_staff_for_export(): array {
+	$submitted_ids = isset( $_GET['staff_ids'] ) && is_array( $_GET['staff_ids'] ) ? wp_unslash( $_GET['staff_ids'] ) : array();
+	if ( ! $submitted_ids ) {
+		wp_die( esc_html__( 'Επιλέξτε τουλάχιστον μία έγκυρη εγγραφή προσωπικού για εξαγωγή.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 400 ) );
+	}
+
+	$ids = array();
+	foreach ( $submitted_ids as $submitted_id ) {
+		if ( ! is_string( $submitted_id ) || ! preg_match( '/^[a-f0-9-]{36}$/i', $submitted_id ) ) {
+			wp_die( esc_html__( 'Η επιλογή προσωπικού δεν είναι έγκυρη.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 400 ) );
+		}
+		$ids[ strtolower( $submitted_id ) ] = true;
+	}
+
+	$options = sc21_get_options();
+	$records = array();
+	foreach ( $options['staff'] as $staff ) {
+		if ( ! is_array( $staff ) || ! isset( $staff['id'] ) || ! is_string( $staff['id'] ) ) {
+			continue;
+		}
+		$records[ strtolower( $staff['id'] ) ] = $staff;
+	}
+	if ( count( $records ) < count( $ids ) || array_diff_key( $ids, $records ) ) {
+		wp_die( esc_html__( 'Μία ή περισσότερες επιλεγμένες εγγραφές δεν υπάρχουν πλέον. Ενημερώστε τη λίστα και δοκιμάστε ξανά.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 400 ) );
+	}
+
+	return array_values( array_intersect_key( $records, $ids ) );
+}
+
+/**
+ * Sends an already-built workbook directly to the browser without a file on disk.
+ *
+ * @param \PhpOffice\PhpSpreadsheet\Spreadsheet $spreadsheet
+ */
+function sc21_download_staff_workbook( $spreadsheet, string $filename ): void {
 	if ( headers_sent() ) {
 		$spreadsheet->disconnectWorksheets();
-		wp_die( esc_html__( 'Δεν ήταν δυνατή η λήψη του προτύπου Excel.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
+		wp_die( esc_html__( 'Δεν ήταν δυνατή η λήψη του αρχείου Excel.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
 	}
 
 	while ( ob_get_level() > 0 ) {
 		ob_end_clean();
 	}
 
-	$filename = 'SchoolContact_Πρότυπο_Προσωπικού.xlsx';
+	$writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx( $spreadsheet );
 	nocache_headers();
 	header( 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' );
 	header( 'Content-Disposition: attachment; filename="' . $filename . '"; filename*=UTF-8\'\'' . rawurlencode( $filename ) );
@@ -240,4 +374,62 @@ function sc21_download_staff_template(): void {
 	}
 
 	exit;
+}
+
+function sc21_download_staff_template(): void {
+	sc21_require_admin();
+	check_admin_referer( 'sc21_download_staff_template' );
+
+	if ( ! sc21_excel_load_dependencies() ) {
+		wp_die( esc_html( sc21_excel_dependency_error() ), esc_html__( 'Το Excel δεν είναι διαθέσιμο', 'school-contact' ), array( 'response' => 503 ) );
+	}
+
+	try {
+		$spreadsheet = sc21_create_staff_template_workbook();
+	} catch ( \Throwable $error ) {
+		wp_die( esc_html__( 'Δεν ήταν δυνατή η δημιουργία του προτύπου Excel. Δοκιμάστε ξανά.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
+	}
+
+	sc21_download_staff_workbook( $spreadsheet, 'SchoolContact_Πρότυπο_Προσωπικού.xlsx' );
+}
+
+function sc21_download_staff_export(): void {
+	sc21_require_admin();
+	check_admin_referer( 'sc21_download_staff_export' );
+
+	if ( ! sc21_excel_load_dependencies() ) {
+		wp_die( esc_html( sc21_excel_dependency_error() ), esc_html__( 'Το Excel δεν είναι διαθέσιμο', 'school-contact' ), array( 'response' => 503 ) );
+	}
+
+	$options = sc21_get_options();
+	$records = array_values( array_filter( $options['staff'], 'is_array' ) );
+	if ( ! $records ) {
+		wp_die( esc_html__( 'Δεν υπάρχει προσωπικό για εξαγωγή.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 400 ) );
+	}
+
+	try {
+		$spreadsheet = sc21_create_staff_export_workbook( $records );
+	} catch ( \Throwable $error ) {
+		wp_die( esc_html__( 'Δεν ήταν δυνατή η δημιουργία του αρχείου Excel. Δοκιμάστε ξανά.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
+	}
+
+	sc21_download_staff_workbook( $spreadsheet, 'SchoolContact_Προσωπικό_' . wp_date( 'Y-m-d' ) . '.xlsx' );
+}
+
+function sc21_download_selected_staff_export(): void {
+	sc21_require_admin();
+	check_admin_referer( 'sc21_download_selected_staff_export' );
+
+	if ( ! sc21_excel_load_dependencies() ) {
+		wp_die( esc_html( sc21_excel_dependency_error() ), esc_html__( 'Το Excel δεν είναι διαθέσιμο', 'school-contact' ), array( 'response' => 503 ) );
+	}
+
+	$records = sc21_selected_staff_for_export();
+	try {
+		$spreadsheet = sc21_create_staff_export_workbook( $records );
+	} catch ( \Throwable $error ) {
+		wp_die( esc_html__( 'Δεν ήταν δυνατή η δημιουργία του αρχείου Excel. Δοκιμάστε ξανά.', 'school-contact' ), esc_html__( 'Σφάλμα Excel', 'school-contact' ), array( 'response' => 500 ) );
+	}
+
+	sc21_download_staff_workbook( $spreadsheet, 'SchoolContact_Προσωπικό_' . wp_date( 'Y-m-d' ) . '.xlsx' );
 }

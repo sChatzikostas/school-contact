@@ -106,8 +106,12 @@ html.sc21-tooltip-enhanced .sc21-tooltip-fallback { display: none; }
 .sc21-section-heading p { max-width: 70ch; margin: .45rem 0 0; color: #50575e; }
 .sc21-section-heading .button { flex: 0 0 auto; margin-top: .1rem; }
 .sc21-section-actions { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
-.sc21-template-download { display: inline-flex !important; min-height: 36px; align-items: center; gap: .4rem; }
-.sc21-template-download .dashicons { width: 18px; height: 18px; font-size: 18px; line-height: 18px; }
+.sc21-template-download, .sc21-full-export { display: inline-flex !important; min-height: 36px; align-items: center; gap: .4rem; }
+.sc21-template-download .dashicons, .sc21-full-export .dashicons { width: 18px; height: 18px; font-size: 18px; line-height: 18px; }
+.sc21-full-export { border-color: #2271b1 !important; color: #135e96 !important; }
+.sc21-full-export:hover, .sc21-full-export:focus { border-color: #135e96 !important; background: #f0f6fc !important; color: #135e96 !important; }
+.sc21-full-export.is-disabled { border-color: #dcdcde !important; background: #f6f7f7 !important; color: #8c8f94 !important; cursor: default; }
+.sc21-full-export.is-disabled .dashicons { color: #8c8f94; }
 .sc21-excel-unavailable { max-width: 25rem; color: #8a2424; text-align: right; }
 .sc21-staff-toolbar, .sc21-staff-filters, .sc21-counts { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .sc21-staff-toolbar { justify-content: space-between; gap: 1rem; margin: 0 0 1rem; }
@@ -129,6 +133,8 @@ html.sc21-tooltip-enhanced .sc21-tooltip-fallback { display: none; }
 #wpbody-content .sc21-action-button--activate:hover:not(:disabled), #wpbody-content .sc21-action-button--activate:focus:not(:disabled) { border-color: #008a20; background: #e5f5e6; color: #006b1b; }
 #wpbody-content .sc21-action-button--deactivate { border-color: #50575e; background: #fff; color: #2c3338; }
 #wpbody-content .sc21-action-button--deactivate:hover:not(:disabled), #wpbody-content .sc21-action-button--deactivate:focus:not(:disabled) { border-color: #2c3338; background: #f0f0f1; color: #1d2327; }
+#wpbody-content .sc21-action-button--export { border-color: #2271b1; background: #f0f6fc; color: #135e96; }
+#wpbody-content .sc21-action-button--export:hover:not(:disabled), #wpbody-content .sc21-action-button--export:focus:not(:disabled) { border-color: #135e96; background: #e5f1fb; color: #0a4b78; }
 #wpbody-content .sc21-action-button--destructive { border-color: #b32d2e; background: #fff7f7; color: #b32d2e; }
 #wpbody-content .sc21-action-button--destructive:hover:not(:disabled), #wpbody-content .sc21-action-button--destructive:focus:not(:disabled) { border-color: #b32d2e; background: #fbeaea; color: #b32d2e; }
 #wpbody-content .sc21-action-button:disabled, #wpbody-content .sc21-action-button:disabled .dashicons, #wpbody-content .sc21-action-button:disabled .dashicons::before { border-color: #dcdcde; background: #f6f7f7; color: #8c8f94 !important; cursor: default; opacity: 1; }

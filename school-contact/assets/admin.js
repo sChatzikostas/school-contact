@@ -39,6 +39,8 @@
     const bulkActivateButton = document.querySelector('#sc21-bulk-activate');
     const bulkDeactivateButton = document.querySelector('#sc21-bulk-deactivate');
     const bulkToggleForms = [...document.querySelectorAll('.sc21-bulk-toggle-form')];
+    const bulkExportButton = document.querySelector('#sc21-bulk-export');
+    const bulkExportForm = document.querySelector('#sc21-bulk-export-form');
     const bulkDeleteButton = document.querySelector('#sc21-bulk-delete');
     const bulkDeleteForm = document.querySelector('#sc21-bulk-delete-form');
     const bulkDeleteDialog = document.querySelector('#sc21-bulk-delete-dialog');
@@ -156,6 +158,7 @@
       const selectedRows = selectionInputs().filter(({ input }) => selectedStaffIds.has(input.value)).map(({ row }) => row);
       if (bulkActivateButton) bulkActivateButton.disabled = !selectedRows.some((row) => row.dataset.sc21Active !== '1' && row.dataset.sc21CanActivate === '1');
       if (bulkDeactivateButton) bulkDeactivateButton.disabled = !selectedRows.some((row) => row.dataset.sc21Active === '1');
+      if (bulkExportButton) bulkExportButton.disabled = selectedStaffIds.size === 0;
       if (bulkDeleteButton) bulkDeleteButton.disabled = selectedStaffIds.size === 0;
     };
     const sortRows = () => {
@@ -262,6 +265,7 @@
     bulkDeleteDialog?.addEventListener('cancel', (event) => { event.preventDefault(); bulkDeleteDialog.close(); });
     bulkDeleteDialog?.addEventListener('close', () => bulkDeleteButton?.focus({ preventScroll: true }));
     bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
+    bulkExportForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });
     bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkDeleteForm); });
     const editorForm = editor?.querySelector('form');
     if (editorForm) {

@@ -11,6 +11,7 @@ add_action( 'admin_post_sc21_bulk_delete_staff', 'sc21_bulk_delete_staff' );
 add_action( 'admin_post_sc21_bulk_activate_staff', 'sc21_bulk_activate_staff' );
 add_action( 'admin_post_sc21_bulk_deactivate_staff', 'sc21_bulk_deactivate_staff' );
 add_action( 'admin_post_sc21_toggle_staff', 'sc21_toggle_staff' );
+add_action( 'admin_post_sc21_download_staff_template', 'sc21_download_staff_template' );
 
 function sc21_admin_menu(): void {
 	add_menu_page( __( 'Επικοινωνία με το σχολείο', 'school-contact' ), __( 'Επικοινωνία με το σχολείο', 'school-contact' ), 'manage_options', 'sc21-school-communication', 'sc21_admin_page', SC21_PLUGIN_URL . 'assets/icon-monochrome.svg', 80 );
@@ -775,7 +776,14 @@ function sc21_admin_page(): void {
 		<section class="sc21-staff-page" aria-labelledby="sc21-staff-heading">
 			<div class="sc21-section-heading">
 				<div><h2 id="sc21-staff-heading"><?php esc_html_e( 'Προσωπικό σχολικής μονάδας', 'school-contact' ); ?></h2><p><?php esc_html_e( 'Διαχειριστείτε τους παραλήπτες της φόρμας επικοινωνίας.', 'school-contact' ); ?></p></div>
-				<a class="button button-primary" href="<?php echo esc_url( sc21_admin_url( 'staff', array_merge( sc21_staff_state_args( $state ), array( 'sc21_action' => 'add' ) ) ) ); ?>"><?php esc_html_e( 'Προσθήκη προσωπικού', 'school-contact' ); ?></a>
+				<div class="sc21-section-actions">
+					<?php if ( sc21_excel_is_available() ) : ?>
+						<a class="button sc21-template-download" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=sc21_download_staff_template' ), 'sc21_download_staff_template' ) ); ?>"><span class="dashicons dashicons-media-spreadsheet" aria-hidden="true"></span><span><?php esc_html_e( 'Λήψη προτύπου Excel', 'school-contact' ); ?></span></a>
+					<?php else : ?>
+						<span class="description sc21-excel-unavailable"><?php echo esc_html( sc21_excel_dependency_error() ); ?></span>
+					<?php endif; ?>
+					<a class="button button-primary" href="<?php echo esc_url( sc21_admin_url( 'staff', array_merge( sc21_staff_state_args( $state ), array( 'sc21_action' => 'add' ) ) ) ); ?>"><?php esc_html_e( 'Προσθήκη προσωπικού', 'school-contact' ); ?></a>
+				</div>
 			</div>
 			<div class="sc21-staff-toolbar">
 				<div class="sc21-counts"><span><?php printf( esc_html__( 'Σύνολο: %d', 'school-contact' ), count( $all_staff ) ); ?></span><span class="sc21-available"><?php printf( esc_html__( 'Διαθέσιμοι: %d', 'school-contact' ), $available_count ); ?></span><span class="sc21-unavailable"><?php printf( esc_html__( 'Μη διαθέσιμοι: %d', 'school-contact' ), count( $all_staff ) - $available_count ); ?></span></div>

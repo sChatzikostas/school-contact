@@ -1,0 +1,12 @@
+{
+  "name": "schoolcontact/school-contact",
+  "description": "SchoolContact WordPress plugin runtime dependencies",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "phpoffice/phpspreadsheet": "5.12.0"
+  },
+  "config": {
+    "optimize-autoloader": true,
+    "sort-packages": true
+  }
+}

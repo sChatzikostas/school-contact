@@ -7,3 +7,4 @@
 *.sh text eol=lf
 *.md text eol=lf
 *.svg text eol=lf
+school-contact/vendor/** whitespace=-trailing-space,-blank-at-eof

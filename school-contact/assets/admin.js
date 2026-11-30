@@ -52,6 +52,15 @@
     const importFile = document.querySelector('#sc21-staff-workbook');
     const importClose = document.querySelector('.sc21-import-close');
     const importCancel = document.querySelector('.sc21-import-cancel');
+    const importForm = document.querySelector('#sc21-import-form');
+    const importSubmit = importForm?.querySelector('[type="submit"]');
+    const importUploadView = importForm?.querySelector('.sc21-import-upload-view');
+    const importFeedback = document.querySelector('#sc21-import-feedback');
+    const importPreview = document.querySelector('.sc21-import-preview');
+    const importPreviewBody = importPreview?.querySelector('tbody');
+    const importErrorsFilter = importPreview?.querySelector('.sc21-import-errors-filter input');
+    const importChangeFile = importPreview?.querySelector('.sc21-import-change-file');
+    const importActions = importForm?.querySelector('.sc21-import-dialog-actions');
     const selectedStaffIds = new Set();
     rows.forEach((row) => {
       const name = row.querySelector('.sc21-staff-name');
@@ -269,12 +278,112 @@
     bulkDeleteCancel?.addEventListener('click', () => bulkDeleteDialog?.close());
     bulkDeleteDialog?.addEventListener('cancel', (event) => { event.preventDefault(); bulkDeleteDialog.close(); });
     bulkDeleteDialog?.addEventListener('close', () => bulkDeleteButton?.focus({ preventScroll: true }));
-    if (importButton && importDialog?.showModal) {
-      importButton.addEventListener('click', () => { importDialog.showModal(); importFile?.focus(); });
+    if (importButton && importDialog?.showModal && importForm && importFile && importSubmit) {
+      const importConfig = window.sc21ExcelPreview || {};
+      let importRequest = null;
+      let importSequence = 0;
+      const importPreviewRegion = importPreview?.querySelector('.sc21-import-preview-region');
+      const importPreviewTable = importPreview?.querySelector('.sc21-import-preview-table');
+      const importFilename = importPreview?.querySelector('.sc21-import-filename span');
+      const importEmptyMessage = importPreview?.querySelector('.sc21-import-empty-message');
+      const importErrorGuidance = importPreview?.querySelector('.sc21-import-error-guidance');
+      const importSuccessMessage = importPreview?.querySelector('.sc21-import-success-message');
+      const importCancelButtons = [...importDialog.querySelectorAll('.sc21-import-cancel')];
+      const importErrorsSection = document.createElement('section');
+      importErrorsSection.className = 'sc21-import-errors-section'; importErrorsSection.hidden = true;
+      const importErrorsTitle = document.createElement('h4'); importErrorsTitle.textContent = 'Σφάλματα ελέγχου ανά γραμμή';
+      const importErrorsList = document.createElement('div'); importErrorsList.className = 'sc21-import-errors-list';
+      importErrorsSection.append(importErrorsTitle, importErrorsList);
+      importPreviewRegion?.before(importErrorsSection);
+      if (importChangeFile && importActions) importActions.prepend(importChangeFile);
+      if (importPreviewTable) {
+        importPreviewTable.querySelector('thead th:last-child')?.remove();
+        const colgroup = document.createElement('colgroup');
+        ['72px', '110px', '170px', '160px', '160px', '110px', '220px', '220px', '130px'].forEach((width) => { const col = document.createElement('col'); col.style.width = width; colgroup.append(col); });
+        importPreviewTable.prepend(colgroup);
+      }
+      const setImportSubmit = (disabled, label = 'Έλεγχος αρχείου') => { importSubmit.disabled = disabled; importSubmit.setAttribute('aria-disabled', String(disabled)); importSubmit.textContent = label; };
+      const setImportFeedback = (message = '', error = false) => { if (!importFeedback) return; importFeedback.textContent = message; importFeedback.classList.toggle('is-error', error); };
+      const resetImportPreview = (clearFile = false) => {
+        importSequence += 1;
+        importRequest?.abort(); importRequest = null;
+        importUploadView.hidden = false; importPreview.hidden = true;
+        importDialog.classList.remove('is-preview');
+        if (importPreviewBody) importPreviewBody.replaceChildren();
+        importErrorsList.replaceChildren(); importErrorsSection.hidden = true;
+        if (importErrorsFilter) { importErrorsFilter.checked = false; importErrorsFilter.closest('label').hidden = true; }
+        importPreviewRegion?.removeAttribute('hidden');
+        importEmptyMessage.hidden = true; importErrorGuidance.hidden = true; importSuccessMessage.hidden = true;
+        importChangeFile.hidden = true; importSubmit.hidden = false;
+        importCancelButtons.forEach((button) => { button.textContent = 'Ακύρωση'; });
+        setImportFeedback();
+        if (clearFile) importFile.value = '';
+        setImportSubmit(!importFile.files?.length);
+      };
+      const renderImportPreview = (payload, filename) => {
+        const summary = payload && typeof payload === 'object' ? payload : {};
+        const records = Array.isArray(summary.records) ? summary.records : [];
+        if (importPreviewBody) {
+          importPreviewBody.replaceChildren();
+          records.forEach((record) => {
+            const row = document.createElement('tr'); const errors = Array.isArray(record.errors) ? record.errors : [];
+            row.dataset.sc21ImportInvalid = String(!record.valid);
+            row.classList.toggle('is-invalid', !record.valid);
+            const values = [record.source_row || '', record.valid ? 'Έγκυρη' : 'Με σφάλματα', record.full_name, record.category, record.specialty, record.classroom, record.official_email, record.alternative_email, record.availability];
+            values.forEach((value) => { const cell = document.createElement('td'); cell.textContent = String(value || '—'); row.append(cell); });
+            importPreviewBody.append(row);
+          });
+        }
+        importErrorsList.replaceChildren();
+        records.filter((record) => Array.isArray(record.errors) && record.errors.length).forEach((record) => {
+          const group = document.createElement('article'); group.className = 'sc21-import-error-group';
+          const heading = document.createElement('h5'); heading.textContent = `Γραμμή ${record.source_row}`;
+          const list = document.createElement('ul'); record.errors.forEach((error) => { const item = document.createElement('li'); item.textContent = `${String(error.field || '')}: ${String(error.message || '')}`; list.append(item); });
+          group.append(heading, list); importErrorsList.append(group);
+        });
+        if (importFilename) importFilename.textContent = filename;
+        importPreview?.querySelector('[data-sc21-import-total]')?.replaceChildren(`Συμπληρωμένες εγγραφές: ${Number(summary.total) || 0}`);
+        importPreview?.querySelector('[data-sc21-import-valid]')?.replaceChildren(`Έγκυρες: ${Number(summary.valid) || 0}`);
+        importPreview?.querySelector('[data-sc21-import-invalid]')?.replaceChildren(`Με σφάλματα: ${Number(summary.invalid) || 0} · Συνολικά σφάλματα: ${Number(summary.errors) || 0}`);
+        const empty = !Number(summary.total); const invalid = Number(summary.invalid) || 0;
+        importEmptyMessage.hidden = !empty; importErrorGuidance.hidden = empty || !invalid; importSuccessMessage.hidden = empty || Boolean(invalid);
+        importPreviewRegion?.toggleAttribute('hidden', empty);
+        importErrorsSection.hidden = empty || !invalid;
+        if (importErrorsFilter) importErrorsFilter.closest('label').hidden = !invalid;
+        importUploadView.hidden = true; importPreview.hidden = false; importDialog.classList.toggle('is-preview', !empty);
+        importCancelButtons.forEach((button) => { button.textContent = 'Κλείσιμο'; });
+        importChangeFile.hidden = false; importSubmit.hidden = true;
+        setImportFeedback();
+      };
+      importButton.addEventListener('click', () => { resetImportPreview(true); importDialog.showModal(); importFile.focus(); });
+      importFile.addEventListener('change', () => { resetImportPreview(false); });
+      importErrorsFilter?.addEventListener('change', () => { importPreviewBody?.querySelectorAll('tr').forEach((row) => { row.hidden = importErrorsFilter.checked && row.dataset.sc21ImportInvalid !== 'true'; }); });
+      importChangeFile?.addEventListener('click', () => { resetImportPreview(true); importFile.click(); });
+      importForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const file = importFile.files?.[0];
+        if (!file || importRequest || !importConfig.url || !importConfig.nonce) return;
+        const sequence = ++importSequence; importRequest = new AbortController();
+        setImportSubmit(true, 'Γίνεται έλεγχος…'); setImportFeedback('Γίνεται ασφαλής έλεγχος του αρχείου. Δεν αλλάζει το μητρώο προσωπικού.');
+        const data = new FormData(importForm); data.set('action', 'sc21_validate_staff_upload'); data.set('_ajax_nonce', importConfig.nonce);
+        try {
+          const response = await fetch(importConfig.url, { method: 'POST', body: data, credentials: 'same-origin', signal: importRequest.signal });
+          const result = await response.json();
+          if (sequence !== importSequence || !importDialog.open) return;
+          if (!response.ok || !result.success) throw new Error(result?.data?.message || 'Ο έλεγχος του αρχείου δεν ολοκληρώθηκε.');
+          renderImportPreview(result.data, file.name);
+        } catch (error) {
+          if (sequence !== importSequence || error.name === 'AbortError') return;
+          setImportFeedback(error instanceof Error ? error.message : 'Ο έλεγχος του αρχείου δεν ολοκληρώθηκε.', true);
+          setImportSubmit(false);
+        } finally {
+          if (sequence === importSequence) importRequest = null;
+        }
+      });
       importClose?.addEventListener('click', () => importDialog.close());
-      importCancel?.addEventListener('click', () => importDialog.close());
+      importCancelButtons.forEach((button) => button.addEventListener('click', () => importDialog.close()));
       importDialog.addEventListener('cancel', (event) => { event.preventDefault(); importDialog.close(); });
-      importDialog.addEventListener('close', () => importButton.focus({ preventScroll: true }));
+      importDialog.addEventListener('close', () => { resetImportPreview(true); importButton.focus({ preventScroll: true }); });
     }
     bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
     bulkExportForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });

@@ -9,6 +9,28 @@ const SC21_EXCEL_UPLOAD_MAX_UNCOMPRESSED_BYTES = 16777216;
 const SC21_EXCEL_UPLOAD_MAX_XML_PART_BYTES = 4194304;
 
 /**
+ * Returns an administrator-safe, actionable message for an upload failure.
+ */
+function sc21_excel_upload_error_message( string $error ): string {
+	$errors = array(
+		'missing_file'         => __( 'Επιλέξτε ένα αρχείο Excel για έλεγχο.', 'school-contact' ),
+		'upload_error'         => __( 'Η μεταφόρτωση του αρχείου δεν ολοκληρώθηκε. Ελέγξτε το μέγεθος του αρχείου και δοκιμάστε ξανά.', 'school-contact' ),
+		'upload_size'          => __( 'Το αρχείο Excel υπερβαίνει το μέγιστο επιτρεπόμενο μέγεθος των 2 MiB.', 'school-contact' ),
+		'invalid_upload'       => __( 'Επιλέξτε ένα έγκυρο αρχείο XLSX που μεταφορτώθηκε από αυτή τη φόρμα.', 'school-contact' ),
+		'invalid_package'      => __( 'Το αρχείο δεν είναι έγκυρο βιβλίο εργασίας XLSX. Χρησιμοποιήστε το πρότυπο ή μια εξαγωγή SchoolContact.', 'school-contact' ),
+		'unsafe_package'       => __( 'Το αρχείο Excel περιέχει μη ασφαλή ή υπερβολικά δεδομένα και δεν μπορεί να ελεγχθεί.', 'school-contact' ),
+		'worksheet_dimensions' => __( 'Το φύλλο Προσωπικό υπερβαίνει το όριο των 500 γραμμών δεδομένων.', 'school-contact' ),
+		'row_limit'            => __( 'Το αρχείο Excel περιέχει περισσότερες από 500 συμπληρωμένες εγγραφές προσωπικού.', 'school-contact' ),
+		'formula_cell'         => __( 'Το αρχείο Excel περιέχει τύπο σε πεδίο προσωπικού. Χρησιμοποιήστε μόνο τιμές κειμένου.', 'school-contact' ),
+		'unsupported_schema'   => __( 'Το αρχείο δεν ακολουθεί το εγκεκριμένο πρότυπο προσωπικού SchoolContact.', 'school-contact' ),
+		'unreadable_workbook'  => __( 'Το αρχείο Excel δεν ήταν δυνατό να αναγνωστεί με ασφάλεια.', 'school-contact' ),
+		'runtime'              => __( 'Η λειτουργία Excel δεν είναι διαθέσιμη στο περιβάλλον του διακομιστή.', 'school-contact' ),
+	);
+
+	return $errors[ $error ] ?? __( 'Ο έλεγχος του αρχείου Excel δεν ολοκληρώθηκε.', 'school-contact' );
+}
+
+/**
  * Returns a localized explanation when the optional Excel runtime cannot run.
  */
 function sc21_excel_dependency_error(): string {
@@ -244,6 +266,135 @@ function sc21_inspect_staff_workbook( string $path ) {
 	}
 
 	return array( 'records' => $records, 'origin' => $origin );
+}
+
+/**
+ * Validates workbook rows using the existing staff-editor business rules.
+ *
+ * @param array<int, array<string, string|int>> $records
+ * @return array{total: int, valid: int, invalid: int, errors: int, records: array<int, array<string, mixed>>}
+ */
+function sc21_validate_staff_import_records( array $records ): array {
+	$categories = array_flip( sc21_categories() );
+	$available  = __( 'Διαθέσιμος', 'school-contact' );
+	$unavailable = __( 'Μη διαθέσιμος', 'school-contact' );
+	$seen_uuids = array();
+	$preview    = array();
+	$valid      = 0;
+	$errors     = 0;
+
+	foreach ( $records as $record ) {
+		$row_errors = array();
+		$add_error  = static function ( string $field, string $message ) use ( &$row_errors, &$errors ): void {
+			$row_errors[] = array( 'field' => $field, 'message' => $message );
+			$errors++;
+		};
+		$values = array();
+		foreach ( array( 'full_name', 'category', 'specialty', 'classroom', 'official_email', 'alternative_email', 'availability', 'uuid' ) as $field ) {
+			$values[ $field ] = isset( $record[ $field ] ) && is_string( $record[ $field ] ) ? $record[ $field ] : '';
+		}
+
+		$name      = trim( sanitize_text_field( $values['full_name'] ) );
+		$specialty = trim( sanitize_text_field( $values['specialty'] ) );
+		$classroom = trim( sanitize_text_field( $values['classroom'] ) );
+		$official  = trim( $values['official_email'] );
+		$alternate = trim( $values['alternative_email'] );
+
+		if ( '' === $name ) {
+			$add_error( __( 'Ονοματεπώνυμο', 'school-contact' ), __( 'Συμπληρώστε το ονοματεπώνυμο.', 'school-contact' ) );
+		} elseif ( sc21_text_length( $name ) > 120 ) {
+			$add_error( __( 'Ονοματεπώνυμο', 'school-contact' ), __( 'Το ονοματεπώνυμο μπορεί να έχει έως 120 χαρακτήρες.', 'school-contact' ) );
+		}
+		if ( ! array_key_exists( $values['category'], $categories ) ) {
+			$add_error( __( 'Κατηγορία', 'school-contact' ), __( 'Επιλέξτε μία από τις υποστηριζόμενες κατηγορίες SchoolContact.', 'school-contact' ) );
+		}
+		if ( '' === $specialty ) {
+			$add_error( __( 'Ειδικότητα', 'school-contact' ), __( 'Συμπληρώστε την ειδικότητα.', 'school-contact' ) );
+		} elseif ( sc21_text_length( $specialty ) > 120 ) {
+			$add_error( __( 'Ειδικότητα', 'school-contact' ), __( 'Η ειδικότητα μπορεί να έχει έως 120 χαρακτήρες.', 'school-contact' ) );
+		}
+		if ( sc21_text_length( $classroom ) > 80 ) {
+			$add_error( __( 'Τμήμα', 'school-contact' ), __( 'Το τμήμα μπορεί να έχει έως 80 χαρακτήρες.', 'school-contact' ) );
+		}
+		if ( '' !== $official && ! is_email( $official ) ) {
+			$add_error( __( 'Υπηρεσιακό email', 'school-contact' ), __( 'Εισαγάγετε μια έγκυρη διεύθυνση email ή αφήστε το πεδίο κενό.', 'school-contact' ) );
+		}
+		if ( '' !== $alternate && ! is_email( $alternate ) ) {
+			$add_error( __( 'Εναλλακτικό email', 'school-contact' ), __( 'Εισαγάγετε μια έγκυρη διεύθυνση email ή αφήστε το πεδίο κενό.', 'school-contact' ) );
+		}
+		if ( $available !== $values['availability'] && $unavailable !== $values['availability'] ) {
+			$add_error( __( 'Διαθεσιμότητα', 'school-contact' ), __( 'Επιλέξτε Διαθέσιμος ή Μη διαθέσιμος.', 'school-contact' ) );
+		}
+
+		if ( '' !== $values['uuid'] ) {
+			if ( ! preg_match( '/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i', $values['uuid'] ) ) {
+				$add_error( __( 'Αναγνωριστικό εγγραφής', 'school-contact' ), __( 'Το κρυφό αναγνωριστικό εγγραφής δεν έχει έγκυρη μορφή UUID.', 'school-contact' ) );
+			} elseif ( isset( $seen_uuids[ strtolower( $values['uuid'] ) ] ) ) {
+				$add_error( __( 'Αναγνωριστικό εγγραφής', 'school-contact' ), __( 'Το ίδιο αναγνωριστικό εγγραφής εμφανίζεται περισσότερες από μία φορές στο αρχείο.', 'school-contact' ) );
+			} else {
+				$seen_uuids[ strtolower( $values['uuid'] ) ] = true;
+			}
+		}
+
+		if ( $available === $values['availability'] && empty( sc21_staff_addresses( array( 'official_email' => $official, 'alternative_email' => $alternate ) ) ) ) {
+			$add_error( __( 'Email παραληπτών', 'school-contact' ), __( 'Ένα διαθέσιμο μέλος προσωπικού χρειάζεται τουλάχιστον μία έγκυρη διεύθυνση email.', 'school-contact' ) );
+		}
+
+		$is_valid = empty( $row_errors );
+		if ( $is_valid ) {
+			$valid++;
+		}
+		$preview[] = array(
+			'source_row'        => isset( $record['source_row'] ) ? (int) $record['source_row'] : 0,
+			'full_name'         => $values['full_name'],
+			'category'          => $values['category'],
+			'specialty'         => $values['specialty'],
+			'classroom'         => $values['classroom'],
+			'official_email'    => $values['official_email'],
+			'alternative_email' => $values['alternative_email'],
+			'availability'      => $values['availability'],
+			'valid'             => $is_valid,
+			'errors'            => $row_errors,
+		);
+	}
+
+	return array(
+		'total'   => count( $preview ),
+		'valid'   => $valid,
+		'invalid' => count( $preview ) - $valid,
+		'errors'  => $errors,
+		'records' => $preview,
+	);
+}
+
+/**
+ * Validates an uploaded workbook and returns an ephemeral JSON preview.
+ */
+function sc21_validate_staff_upload_ajax(): void {
+	nocache_headers();
+	sc21_require_admin();
+	check_ajax_referer( 'sc21_validate_staff_upload' );
+	if ( ! sc21_excel_load_dependencies() ) {
+		wp_send_json_error( array( 'code' => 'runtime', 'message' => sc21_excel_upload_error_message( 'runtime' ) ), 503 );
+	}
+
+	$file = sc21_excel_uploaded_file();
+	if ( is_wp_error( $file ) ) {
+		wp_send_json_error( array( 'code' => $file->get_error_code(), 'message' => sc21_excel_upload_error_message( $file->get_error_code() ) ), 422 );
+	}
+
+	try {
+		$inspection = sc21_inspect_staff_workbook( $file['tmp_name'] );
+	} finally {
+		if ( is_file( $file['tmp_name'] ) ) {
+			@unlink( $file['tmp_name'] );
+		}
+	}
+	if ( is_wp_error( $inspection ) ) {
+		wp_send_json_error( array( 'code' => $inspection->get_error_code(), 'message' => sc21_excel_upload_error_message( $inspection->get_error_code() ) ), 422 );
+	}
+
+	wp_send_json_success( sc21_validate_staff_import_records( $inspection['records'] ) );
 }
 
 function sc21_inspect_staff_upload(): void {

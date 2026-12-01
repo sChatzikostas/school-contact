@@ -245,7 +245,7 @@ function sc21_inspect_staff_workbook( string $path ) {
 				}
 				$value = $cell->getValue();
 				$record[ $field ] = is_scalar( $value ) ? (string) $value : '';
-				if ( $offset < 7 && '' !== trim( $record[ $field ] ) ) {
+				if ( '' !== trim( $record[ $field ] ) ) {
 					$blank = false;
 				}
 			}
@@ -368,6 +368,215 @@ function sc21_validate_staff_import_records( array $records ): array {
 }
 
 /**
+ * Produces a stable fingerprint for the authoritative staff registry. It is an
+ * optimistic stale-preview guard, not a compare-and-swap lock.
+ */
+function sc21_staff_registry_fingerprint( array $staff ): string {
+	return hash( 'sha256', wp_json_encode( array_values( $staff ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) ?: '' );
+}
+
+function sc21_staff_import_origin_matches( string $origin ): bool {
+	return '' !== $origin && hash_equals( sc21_staff_export_origin_marker(), $origin );
+}
+
+/**
+ * Adds identity-only errors to an otherwise validated workbook preview.
+ *
+ * @param array<int, array<string, string|int>> $source_records
+ * @param array<string, mixed> $validation
+ * @param array<int, array<string, mixed>> $staff
+ * @return array<string, mixed>
+ */
+function sc21_validate_staff_import_identity( array $source_records, array $validation, string $origin, array $staff ): array {
+	$known = array();
+	foreach ( $staff as $saved ) {
+		if ( is_array( $saved ) && isset( $saved['id'] ) && is_string( $saved['id'] ) ) {
+			$known[ strtolower( $saved['id'] ) ] = true;
+		}
+	}
+	$has_uuid = false;
+	foreach ( $source_records as $source ) {
+		if ( ! empty( $source['uuid'] ) ) {
+			$has_uuid = true;
+			break;
+		}
+	}
+
+	foreach ( $validation['records'] as $index => &$record ) {
+		$uuid = isset( $source_records[ $index ]['uuid'] ) && is_string( $source_records[ $index ]['uuid'] ) ? trim( $source_records[ $index ]['uuid'] ) : '';
+		$record['_sc21_uuid'] = $uuid;
+		if ( '' === $uuid ) {
+			continue;
+		}
+		$message = '';
+		if ( ! sc21_staff_import_origin_matches( $origin ) ) {
+			$message = __( 'Το αρχείο περιέχει αναγνωριστικά εγγραφών, αλλά δεν προέρχεται από αυτή την εγκατάσταση SchoolContact. Για νέες εγγραφές χρησιμοποιήστε νέο κενό πρότυπο.', 'school-contact' );
+		} elseif ( ! isset( $known[ strtolower( $uuid ) ] ) ) {
+			$message = __( 'Το κρυφό αναγνωριστικό δεν αντιστοιχεί σε τρέχουσα εγγραφή προσωπικού. Ανανεώστε την εξαγωγή ή χρησιμοποιήστε νέο κενό πρότυπο για νέες εγγραφές.', 'school-contact' );
+		}
+		if ( '' !== $message ) {
+			$record['errors'][] = array( 'field' => __( 'Αναγνωριστικό εγγραφής', 'school-contact' ), 'message' => $message );
+			$record['valid'] = false;
+		}
+	}
+	unset( $record );
+
+	$validation['valid'] = 0;
+	$validation['errors'] = 0;
+	foreach ( $validation['records'] as $record ) {
+		if ( ! empty( $record['valid'] ) ) {
+			$validation['valid']++;
+		}
+		$validation['errors'] += count( $record['errors'] ?? array() );
+	}
+	$validation['invalid'] = $validation['total'] - $validation['valid'];
+	$validation['has_uuid'] = $has_uuid;
+	return $validation;
+}
+
+/** @return array<string, mixed> */
+function sc21_staff_from_import_record( array $record, string $id ): array {
+	$categories = array_flip( sc21_categories() );
+	return array(
+		'id'                => $id,
+		'full_name'         => trim( sanitize_text_field( (string) $record['full_name'] ) ),
+		'specialty'         => trim( sanitize_text_field( (string) $record['specialty'] ) ),
+		'category'          => $categories[ (string) $record['category'] ] ?? '',
+		'classroom'         => trim( sanitize_text_field( (string) $record['classroom'] ) ),
+		'official_email'    => sanitize_email( trim( (string) $record['official_email'] ) ),
+		'alternative_email' => sanitize_email( trim( (string) $record['alternative_email'] ) ),
+		'active'            => __( 'Διαθέσιμος', 'school-contact' ) === (string) $record['availability'],
+	);
+}
+
+/**
+ * Compares the persisted staff schema deliberately. Values remain strings;
+ * this avoids PHP's loose scalar coercion (for example, "00123" !== "123").
+ *
+ * @return array<string, string|bool>
+ */
+function sc21_staff_comparable_record( array $record ): array {
+	return array(
+		'id'                => isset( $record['id'] ) ? (string) $record['id'] : '',
+		'full_name'         => isset( $record['full_name'] ) ? (string) $record['full_name'] : '',
+		'specialty'         => isset( $record['specialty'] ) ? (string) $record['specialty'] : '',
+		'category'          => isset( $record['category'] ) ? (string) $record['category'] : '',
+		'classroom'         => isset( $record['classroom'] ) ? (string) $record['classroom'] : '',
+		'official_email'    => isset( $record['official_email'] ) ? (string) $record['official_email'] : '',
+		'alternative_email' => isset( $record['alternative_email'] ) ? (string) $record['alternative_email'] : '',
+		'active'            => ! empty( $record['active'] ),
+	);
+}
+
+function sc21_staff_records_equal( array $left, array $right ): bool {
+	return sc21_staff_comparable_record( $left ) === sc21_staff_comparable_record( $right );
+}
+
+function sc21_staff_registries_equal( array $left, array $right ): bool {
+	if ( count( $left ) !== count( $right ) ) { return false; }
+	foreach ( $left as $index => $record ) {
+		if ( ! isset( $right[ $index ] ) || ! is_array( $record ) || ! is_array( $right[ $index ] ) || ! sc21_staff_records_equal( $record, $right[ $index ] ) ) { return false; }
+	}
+	return true;
+}
+
+/**
+ * Builds the exact resulting registry and summary for one import mode.
+ * Call only after field and identity validation.
+ *
+ * @return array<string, mixed>|WP_Error
+ */
+function sc21_plan_staff_import( array $records, array $staff, string $mode ) {
+	if ( ! in_array( $mode, array( 'append', 'merge', 'replace' ), true ) ) {
+		return new WP_Error( 'invalid_mode' );
+	}
+	if ( ! $records ) {
+		return new WP_Error( 'empty_workbook' );
+	}
+	$existing = array();
+	foreach ( $staff as $record ) {
+		if ( is_array( $record ) && isset( $record['id'] ) && is_string( $record['id'] ) ) {
+			$existing[ strtolower( $record['id'] ) ] = $record;
+		}
+	}
+	$result = 'replace' === $mode ? array() : array_values( $staff );
+	$seen = array();
+	$counts = array( 'current' => count( $staff ), 'workbook' => count( $records ), 'new' => 0, 'updated' => 0, 'unchanged' => 0, 'skipped' => 0, 'deleted' => 0 );
+
+	foreach ( $records as $record ) {
+		$uuid = isset( $record['_sc21_uuid'] ) ? strtolower( (string) $record['_sc21_uuid'] ) : '';
+		if ( '' === $uuid ) {
+			$new = sc21_staff_from_import_record( $record, wp_generate_uuid4() );
+			$result[] = $new;
+			$counts['new']++;
+			continue;
+		}
+		if ( ! isset( $existing[ $uuid ] ) ) {
+			return new WP_Error( 'identity_conflict' );
+		}
+		$seen[ $uuid ] = true;
+		$current = $existing[ $uuid ];
+		$replacement = sc21_staff_from_import_record( $record, (string) $current['id'] );
+		$changed = ! sc21_staff_records_equal( $replacement, $current );
+		if ( 'append' === $mode ) {
+			$counts['skipped']++;
+			continue;
+		}
+		if ( 'merge' === $mode ) {
+			foreach ( $result as $key => $saved ) {
+				if ( is_array( $saved ) && $uuid === strtolower( (string) ( $saved['id'] ?? '' ) ) ) {
+					if ( $changed ) { $result[ $key ] = $replacement; $counts['updated']++; } else { $counts['unchanged']++; }
+					break;
+				}
+			}
+			continue;
+		}
+		$result[] = $replacement;
+		if ( $changed ) { $counts['updated']++; } else { $counts['unchanged']++; }
+	}
+	if ( 'replace' === $mode ) {
+		$counts['deleted'] = count( $staff ) - count( $seen );
+	}
+	$counts['result'] = count( $result );
+	return array( 'mode' => $mode, 'counts' => $counts, 'registry' => $result );
+}
+
+function sc21_staff_import_preview_token( string $file_hash, string $fingerprint, string $mode ): string {
+	$payload = array( 'h' => $file_hash, 'f' => $fingerprint, 'm' => $mode, 'u' => get_current_user_id(), 's' => wp_get_session_token(), 'e' => time() + 600 );
+	$encoded = rtrim( strtr( base64_encode( wp_json_encode( $payload ) ?: '' ), '+/', '-_' ), '=' );
+	return $encoded . '.' . hash_hmac( 'sha256', $encoded, wp_salt( 'auth' ) );
+}
+
+function sc21_verify_staff_import_preview_token( string $token, string $file_hash, string $fingerprint, string $mode ): bool {
+	$parts = explode( '.', $token, 2 );
+	if ( 2 !== count( $parts ) || ! hash_equals( hash_hmac( 'sha256', $parts[0], wp_salt( 'auth' ) ), $parts[1] ) ) { return false; }
+	$encoded = strtr( $parts[0], '-_', '+/' );
+	$json = base64_decode( $encoded . str_repeat( '=', ( 4 - ( strlen( $encoded ) % 4 ) ) % 4 ), true );
+	$payload = is_string( $json ) ? json_decode( $json, true ) : null;
+	return is_array( $payload ) && isset( $payload['h'], $payload['f'], $payload['m'], $payload['u'], $payload['s'], $payload['e'] ) && time() <= (int) $payload['e'] && get_current_user_id() === (int) $payload['u'] && hash_equals( wp_get_session_token(), (string) $payload['s'] ) && hash_equals( $file_hash, (string) $payload['h'] ) && hash_equals( $fingerprint, (string) $payload['f'] ) && $mode === $payload['m'];
+}
+
+/** @return array<string, mixed>|WP_Error */
+function sc21_prepare_staff_import( string $path, string $mode, bool $with_tokens = false ) {
+	$inspection = sc21_inspect_staff_workbook( $path );
+	if ( is_wp_error( $inspection ) ) { return $inspection; }
+	$options = sc21_get_options();
+	$staff = array_values( array_filter( $options['staff'] ?? array(), 'is_array' ) );
+	$validation = sc21_validate_staff_import_identity( $inspection['records'], sc21_validate_staff_import_records( $inspection['records'] ), (string) $inspection['origin'], $staff );
+	if ( $validation['invalid'] || ! $validation['total'] ) { return array( 'validation' => $validation ); }
+	$plans = array();
+	$fingerprint = sc21_staff_registry_fingerprint( $staff );
+	$file_hash = hash_file( 'sha256', $path );
+	foreach ( array( 'append', 'merge', 'replace' ) as $mode_name ) {
+		$plan = sc21_plan_staff_import( $validation['records'], $staff, $mode_name );
+		if ( is_wp_error( $plan ) ) { return $plan; }
+		$plans[ $mode_name ] = array( 'counts' => $plan['counts'] );
+		if ( $with_tokens && is_string( $file_hash ) ) { $plans[ $mode_name ]['token'] = sc21_staff_import_preview_token( $file_hash, $fingerprint, $mode_name ); }
+	}
+	return array( 'validation' => $validation, 'plans' => $plans, 'fingerprint' => $fingerprint );
+}
+
+/**
  * Validates an uploaded workbook and returns an ephemeral JSON preview.
  */
 function sc21_validate_staff_upload_ajax(): void {
@@ -384,17 +593,77 @@ function sc21_validate_staff_upload_ajax(): void {
 	}
 
 	try {
-		$inspection = sc21_inspect_staff_workbook( $file['tmp_name'] );
+		$preview = sc21_prepare_staff_import( $file['tmp_name'], 'append', true );
 	} finally {
 		if ( is_file( $file['tmp_name'] ) ) {
 			@unlink( $file['tmp_name'] );
 		}
 	}
-	if ( is_wp_error( $inspection ) ) {
-		wp_send_json_error( array( 'code' => $inspection->get_error_code(), 'message' => sc21_excel_upload_error_message( $inspection->get_error_code() ) ), 422 );
+	if ( is_wp_error( $preview ) ) {
+		wp_send_json_error( array( 'code' => $preview->get_error_code(), 'message' => sc21_excel_upload_error_message( $preview->get_error_code() ) ), 422 );
 	}
 
-	wp_send_json_success( sc21_validate_staff_import_records( $inspection['records'] ) );
+	$response = $preview['validation'];
+	if ( isset( $preview['plans'] ) ) {
+		$response['plans'] = $preview['plans'];
+	}
+	wp_send_json_success( $response );
+}
+
+/** Executes one fully revalidated, token-bound staff import. */
+function sc21_execute_staff_import_ajax(): void {
+	nocache_headers();
+	sc21_require_admin();
+	check_ajax_referer( 'sc21_execute_staff_import' );
+	$mode = isset( $_POST['sc21_import_mode'] ) && is_string( $_POST['sc21_import_mode'] ) ? sanitize_key( wp_unslash( $_POST['sc21_import_mode'] ) ) : '';
+	$token = isset( $_POST['sc21_import_token'] ) && is_string( $_POST['sc21_import_token'] ) ? wp_unslash( $_POST['sc21_import_token'] ) : '';
+	$replace_confirmed = isset( $_POST['sc21_replace_confirm'] ) && '1' === $_POST['sc21_replace_confirm'];
+	if ( ! in_array( $mode, array( 'append', 'merge', 'replace' ), true ) || ( 'replace' === $mode && ! $replace_confirmed ) ) {
+		wp_send_json_error( array( 'code' => 'confirmation', 'message' => __( 'Επιλέξτε έγκυρο τρόπο εισαγωγής και επιβεβαιώστε την αντικατάσταση μητρώου.', 'school-contact' ) ), 422 );
+	}
+	if ( ! sc21_excel_load_dependencies() ) {
+		wp_send_json_error( array( 'code' => 'runtime', 'message' => sc21_excel_upload_error_message( 'runtime' ) ), 503 );
+	}
+	$file = sc21_excel_uploaded_file();
+	if ( is_wp_error( $file ) ) {
+		wp_send_json_error( array( 'code' => $file->get_error_code(), 'message' => sc21_excel_upload_error_message( $file->get_error_code() ) ), 422 );
+	}
+	try {
+		$file_hash = hash_file( 'sha256', $file['tmp_name'] );
+		$options = sc21_get_options();
+		$staff = array_values( array_filter( $options['staff'] ?? array(), 'is_array' ) );
+		$fingerprint = sc21_staff_registry_fingerprint( $staff );
+		if ( ! is_string( $file_hash ) || ! sc21_verify_staff_import_preview_token( $token, $file_hash, $fingerprint, $mode ) ) {
+			wp_send_json_error( array( 'code' => 'stale_preview', 'message' => __( 'Η προεπισκόπηση δεν είναι πλέον έγκυρη. Ελέγξτε ξανά το αρχείο πριν από την εισαγωγή.', 'school-contact' ) ), 409 );
+		}
+		$inspection = sc21_inspect_staff_workbook( $file['tmp_name'] );
+		if ( is_wp_error( $inspection ) ) {
+			wp_send_json_error( array( 'code' => $inspection->get_error_code(), 'message' => sc21_excel_upload_error_message( $inspection->get_error_code() ) ), 422 );
+		}
+		$validation = sc21_validate_staff_import_identity( $inspection['records'], sc21_validate_staff_import_records( $inspection['records'] ), (string) $inspection['origin'], $staff );
+		if ( ! $validation['total'] || $validation['invalid'] ) {
+			wp_send_json_error( array( 'code' => 'validation', 'message' => __( 'Το αρχείο περιέχει σφάλματα ή δεν έχει εγγραφές. Κάντε νέα προεπισκόπηση.', 'school-contact' ) ), 422 );
+		}
+		$plan = sc21_plan_staff_import( $validation['records'], $staff, $mode );
+		if ( is_wp_error( $plan ) ) {
+			wp_send_json_error( array( 'code' => $plan->get_error_code(), 'message' => __( 'Δεν ήταν δυνατή η προετοιμασία της εισαγωγής. Κάντε νέα προεπισκόπηση.', 'school-contact' ) ), 422 );
+		}
+		$counts = $plan['counts'];
+		if ( ! sc21_staff_registries_equal( $plan['registry'], $staff ) ) {
+			$current = sc21_get_options();
+			$current_staff = array_values( array_filter( $current['staff'] ?? array(), 'is_array' ) );
+			if ( ! hash_equals( $fingerprint, sc21_staff_registry_fingerprint( $current_staff ) ) ) {
+				wp_send_json_error( array( 'code' => 'stale_preview', 'message' => __( 'Το μητρώο προσωπικού άλλαξε. Κάντε νέα προεπισκόπηση πριν από την εισαγωγή.', 'school-contact' ) ), 409 );
+			}
+			$current['staff'] = $plan['registry'];
+			if ( ! sc21_update_options( $current ) ) {
+				wp_send_json_error( array( 'code' => 'persistence', 'message' => __( 'Η εισαγωγή δεν αποθηκεύτηκε. Δεν εμφανίστηκε επιτυχής ολοκλήρωση.', 'school-contact' ) ), 500 );
+			}
+		}
+		wp_send_json_success( array( 'mode' => $mode, 'counts' => $counts, 'message' => __( 'Η εισαγωγή προσωπικού ολοκληρώθηκε.', 'school-contact' ) ) );
+	} finally {
+		if ( is_file( $file['tmp_name'] ) ) { @unlink( $file['tmp_name'] ); }
+	}
 }
 
 function sc21_inspect_staff_upload(): void {

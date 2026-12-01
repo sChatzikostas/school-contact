@@ -282,12 +282,17 @@
       const importConfig = window.sc21ExcelPreview || {};
       let importRequest = null;
       let importSequence = 0;
+		let importPlans = null;
+		let importExecuting = false;
+      let importCompleted = false;
       const importPreviewRegion = importPreview?.querySelector('.sc21-import-preview-region');
       const importPreviewTable = importPreview?.querySelector('.sc21-import-preview-table');
       const importFilename = importPreview?.querySelector('.sc21-import-filename span');
       const importEmptyMessage = importPreview?.querySelector('.sc21-import-empty-message');
       const importErrorGuidance = importPreview?.querySelector('.sc21-import-error-guidance');
       const importSuccessMessage = importPreview?.querySelector('.sc21-import-success-message');
+      const importRegistryNote = importPreview?.querySelector('.sc21-import-registry-note');
+      const importPreviewTitle = importPreview?.querySelector('#sc21-import-preview-title');
       const importCancelButtons = [...importDialog.querySelectorAll('.sc21-import-cancel')];
       const importErrorsSection = document.createElement('section');
       importErrorsSection.className = 'sc21-import-errors-section'; importErrorsSection.hidden = true;
@@ -295,6 +300,27 @@
       const importErrorsList = document.createElement('div'); importErrorsList.className = 'sc21-import-errors-list';
       importErrorsSection.append(importErrorsTitle, importErrorsList);
       importPreviewRegion?.before(importErrorsSection);
+      const importModeSection = document.createElement('section');
+      importModeSection.className = 'sc21-import-mode-section'; importModeSection.hidden = true;
+      const importModeTitle = document.createElement('h4'); importModeTitle.textContent = 'Τρόπος εισαγωγής';
+      const importModeChoices = document.createElement('div'); importModeChoices.className = 'sc21-import-mode-choices';
+      const importPlanSummary = document.createElement('div'); importPlanSummary.className = 'sc21-import-plan-summary';
+      const importReplaceConfirm = document.createElement('label'); importReplaceConfirm.className = 'sc21-import-replace-confirm'; importReplaceConfirm.hidden = true;
+      const importReplaceInput = document.createElement('input'); importReplaceInput.type = 'checkbox'; importReplaceInput.value = '1';
+      const importReplaceText = document.createElement('span');
+      importReplaceConfirm.append(importReplaceInput, importReplaceText);
+      importModeSection.append(importModeTitle, importModeChoices, importPlanSummary, importReplaceConfirm);
+      importErrorsSection.after(importModeSection);
+      const importResult = document.createElement('section');
+      importResult.className = 'sc21-import-result'; importResult.hidden = true; importResult.setAttribute('aria-live', 'polite');
+      const importResultTitle = document.createElement('h3'); importResultTitle.tabIndex = -1;
+      const importResultMessage = document.createElement('p');
+      const importResultCounts = document.createElement('dl'); importResultCounts.className = 'sc21-import-result-counts';
+      importResult.append(importResultTitle, importResultMessage, importResultCounts);
+      importPreview?.after(importResult);
+      const importExecute = document.createElement('button');
+      importExecute.type = 'button'; importExecute.className = 'button button-primary sc21-import-execute'; importExecute.hidden = true; importExecute.textContent = 'Εκτέλεση εισαγωγής';
+      importActions?.prepend(importExecute);
       if (importChangeFile && importActions) importActions.prepend(importChangeFile);
       if (importPreviewTable) {
         importPreviewTable.querySelector('thead th:last-child')?.remove();
@@ -307,15 +333,19 @@
       const resetImportPreview = (clearFile = false) => {
         importSequence += 1;
         importRequest?.abort(); importRequest = null;
+        importCompleted = false;
         importUploadView.hidden = false; importPreview.hidden = true;
         importDialog.classList.remove('is-preview');
         if (importPreviewBody) importPreviewBody.replaceChildren();
         importErrorsList.replaceChildren(); importErrorsSection.hidden = true;
+        importModeChoices.replaceChildren(); importModeSection.hidden = true; importPlanSummary.replaceChildren(); importReplaceConfirm.hidden = true; importReplaceInput.checked = false; importExecute.hidden = true; importExecute.disabled = false; importPlans = null;
+        importResult.hidden = true; importResultTitle.textContent = ''; importResultMessage.textContent = ''; importResultCounts.replaceChildren();
         if (importErrorsFilter) { importErrorsFilter.checked = false; importErrorsFilter.closest('label').hidden = true; }
         importPreviewRegion?.removeAttribute('hidden');
-        importEmptyMessage.hidden = true; importErrorGuidance.hidden = true; importSuccessMessage.hidden = true;
-        importChangeFile.hidden = true; importSubmit.hidden = false;
-        importCancelButtons.forEach((button) => { button.textContent = 'Ακύρωση'; });
+        importEmptyMessage.hidden = true; importErrorGuidance.hidden = true; importSuccessMessage.hidden = true; if (importRegistryNote) importRegistryNote.hidden = true;
+        importChangeFile.hidden = true; importChangeFile.disabled = false; importSubmit.hidden = false;
+        importChangeFile.textContent = 'Επιλογή άλλου αρχείου';
+        importCancelButtons.forEach((button) => { button.textContent = 'Ακύρωση'; button.classList.remove('button-primary'); });
         setImportFeedback();
         if (clearFile) importFile.value = '';
         setImportSubmit(!importFile.files?.length);
@@ -346,14 +376,66 @@
         importPreview?.querySelector('[data-sc21-import-valid]')?.replaceChildren(`Έγκυρες: ${Number(summary.valid) || 0}`);
         importPreview?.querySelector('[data-sc21-import-invalid]')?.replaceChildren(`Με σφάλματα: ${Number(summary.invalid) || 0} · Συνολικά σφάλματα: ${Number(summary.errors) || 0}`);
         const empty = !Number(summary.total); const invalid = Number(summary.invalid) || 0;
-        importEmptyMessage.hidden = !empty; importErrorGuidance.hidden = empty || !invalid; importSuccessMessage.hidden = empty || Boolean(invalid);
+        importEmptyMessage.hidden = !empty; importErrorGuidance.hidden = empty || !invalid; importSuccessMessage.hidden = true;
+        if (importRegistryNote) {
+          importRegistryNote.hidden = empty || Boolean(invalid);
+          importRegistryNote.textContent = 'Το αρχείο ελέγχθηκε επιτυχώς. Δεν έχουν γίνει ακόμη αλλαγές στο μητρώο.';
+        }
         importPreviewRegion?.toggleAttribute('hidden', empty);
         importErrorsSection.hidden = empty || !invalid;
         if (importErrorsFilter) importErrorsFilter.closest('label').hidden = !invalid;
         importUploadView.hidden = true; importPreview.hidden = false; importDialog.classList.toggle('is-preview', !empty);
         importCancelButtons.forEach((button) => { button.textContent = 'Κλείσιμο'; });
         importChangeFile.hidden = false; importSubmit.hidden = true;
+        const plans = summary.plans && typeof summary.plans === 'object' ? summary.plans : null; importPlans = plans;
+        let selectedMode = 'append';
+        const renderPlan = () => {
+          const selected = importModeChoices.querySelector('input[name="sc21-import-mode"]:checked')?.value || 'append';
+          const plan = plans?.[selected]?.counts;
+          if (!plan) return;
+          importPlanSummary.replaceChildren();
+          const registry = document.createElement('p'); registry.className = 'sc21-import-plan-registry'; registry.textContent = `Μητρώο: ${plan.current} → ${plan.result}`;
+          const details = document.createElement('dl'); details.className = 'sc21-import-plan-details';
+          [['Νέες', plan.new], ['Ενημερώσεις', plan.updated], ['Αμετάβλητες', plan.unchanged], ['Παραλείψεις', plan.skipped], ['Διαγραφές', plan.deleted]].forEach(([label, value]) => {
+            const item = document.createElement('div'); if ('Διαγραφές' === label && Number(value)) item.className = 'is-destructive';
+            const term = document.createElement('dt'); term.textContent = String(label);
+            const definition = document.createElement('dd'); definition.textContent = String(Number(value) || 0);
+            item.append(term, definition); details.append(item);
+          });
+          importPlanSummary.classList.toggle('has-deletions', Number(plan.deleted) > 0);
+          importPlanSummary.append(registry, details);
+          const replace = selected === 'replace';
+          importReplaceConfirm.hidden = !replace;
+          if (!replace) importReplaceInput.checked = false;
+          if (replace) {
+            const deleted = Number(plan.deleted) || 0;
+            const confirmation = deleted
+              ? (1 === deleted ? 'Κατανοώ ότι θα διαγραφεί 1 εγγραφή και ότι η ενέργεια δεν αναιρείται.' : `Κατανοώ ότι θα διαγραφούν ${deleted} εγγραφές και ότι η ενέργεια δεν αναιρείται.`)
+              : 'Κατανοώ ότι η αντικατάσταση μητρώου δεν αναιρείται.';
+            importReplaceText.textContent = ` ${confirmation} Το μητρώο θα περιέχει μόνο τις εγγραφές του Excel. Ελέγχω ότι το αρχείο περιλαμβάνει όλο το προσωπικό που θέλω να διατηρήσω.`;
+          }
+          importExecute.classList.toggle('button-danger', replace); importExecute.textContent = replace ? 'Αντικατάσταση μητρώου' : 'Εκτέλεση εισαγωγής'; importExecute.disabled = replace && !importReplaceInput.checked;
+        };
+        if (!empty && !invalid && plans) {
+          const choices = [
+            ['append', 'Προσθήκη νέων εγγραφών', 'Προσθέτει μόνο νέες εγγραφές. Το υπάρχον προσωπικό δεν αλλάζει.'],
+            ['merge', 'Προσθήκη και ενημέρωση', 'Προσθέτει νέες εγγραφές και ενημερώνει τις υπάρχουσες που αναγνωρίζονται από το αρχείο.'],
+            ['replace', 'Αντικατάσταση μητρώου', 'Διατηρεί μόνο το προσωπικό που περιλαμβάνεται στο αρχείο.'],
+          ];
+          choices.forEach(([value, label, description], index) => { const labelNode = document.createElement('label'); const input = document.createElement('input'); input.type = 'radio'; input.name = 'sc21-import-mode'; input.value = value; input.checked = index === 0; const strong = document.createElement('strong'); strong.textContent = label; const detail = document.createElement('span'); detail.textContent = description; labelNode.append(input, strong, detail); importModeChoices.append(labelNode); });
+          importModeChoices.onchange = () => {
+            const nextMode = importModeChoices.querySelector('input[name="sc21-import-mode"]:checked')?.value || 'append';
+            if (nextMode !== selectedMode) importReplaceInput.checked = false;
+            selectedMode = nextMode; renderPlan();
+          };
+          importReplaceInput.onchange = renderPlan;
+          importModeSection.hidden = false; importExecute.hidden = false; renderPlan();
+        }
         setImportFeedback();
+        window.requestAnimationFrame(() => {
+          const target = invalid ? importErrorsSection : importPreviewTitle;
+          if (target && !target.hidden) { target.tabIndex = -1; target.focus({ preventScroll: true }); }
+        });
       };
       importButton.addEventListener('click', () => { resetImportPreview(true); importDialog.showModal(); importFile.focus(); });
       importFile.addEventListener('change', () => { resetImportPreview(false); });
@@ -380,10 +462,63 @@
           if (sequence === importSequence) importRequest = null;
         }
       });
-      importClose?.addEventListener('click', () => importDialog.close());
-      importCancelButtons.forEach((button) => button.addEventListener('click', () => importDialog.close()));
-      importDialog.addEventListener('cancel', (event) => { event.preventDefault(); importDialog.close(); });
-      importDialog.addEventListener('close', () => { resetImportPreview(true); importButton.focus({ preventScroll: true }); });
+      importExecute.addEventListener('click', async () => {
+        const file = importFile.files?.[0];
+        const mode = importModeChoices.querySelector('input[name="sc21-import-mode"]:checked')?.value || '';
+        const token = importModeChoices.querySelector(`input[name="sc21-import-mode"][value="${mode}"]`) && importPlans?.[mode]?.token;
+        if (!file || !mode || !token || importRequest || (mode === 'replace' && !importReplaceInput.checked)) return;
+        importExecuting = true; importRequest = new AbortController(); importExecute.disabled = true; importChangeFile.disabled = true;
+        setImportFeedback('Γίνεται εισαγωγή και επανέλεγχος του αρχείου. Μην κλείσετε το παράθυρο.');
+        const data = new FormData(); data.set('action', 'sc21_execute_staff_import'); data.set('_ajax_nonce', importConfig.executeNonce || ''); data.set('sc21_import_mode', mode); data.set('sc21_import_token', token); data.set('sc21_replace_confirm', importReplaceInput.checked ? '1' : '0'); data.set('sc21_staff_workbook', file, file.name);
+        try {
+          const response = await fetch(importConfig.url, { method: 'POST', body: data, credentials: 'same-origin', signal: importRequest.signal });
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            const failure = new Error(result?.data?.message || 'Η εισαγωγή δεν ολοκληρώθηκε. Κάντε νέα προεπισκόπηση.');
+            failure.code = result?.data?.code || '';
+            throw failure;
+          }
+          const counts = result.data?.counts || {};
+          const changed = Boolean(Number(counts.new) || Number(counts.updated) || Number(counts.deleted));
+          importPlans = null; importModeSection.hidden = true; importExecute.hidden = true; importReplaceConfirm.hidden = true; importPreview.hidden = true; importUploadView.hidden = true;
+          importChangeFile.hidden = true; importChangeFile.disabled = true; importSubmit.hidden = true; importResult.hidden = false; importDialog.classList.remove('is-preview');
+          importCompleted = true; importCancelButtons.forEach((button) => { button.textContent = 'Επιστροφή στο μητρώο'; button.classList.add('button-primary'); });
+          importResultTitle.textContent = changed ? 'Η εισαγωγή ολοκληρώθηκε' : 'Ο έλεγχος ολοκληρώθηκε χωρίς αλλαγές';
+          importResultMessage.textContent = changed
+            ? `Η αλλαγή αποθηκεύτηκε. Τελικό μητρώο: ${Number(counts.result) || 0} εγγραφές.`
+            : `Δεν χρειάστηκε αλλαγή. Το μητρώο παραμένει με ${Number(counts.result) || 0} εγγραφές. Επιλέξτε «Επιστροφή στο μητρώο» για να συνεχίσετε.`;
+          importResultCounts.replaceChildren();
+          if (changed) {
+            [['Νέες', counts.new], ['Ενημερώσεις', counts.updated], ['Διαγραφές', counts.deleted], ['Τελικό μητρώο', counts.result]].forEach(([label, value]) => {
+              const item = document.createElement('div'); if ('Διαγραφές' === label && Number(value)) item.className = 'is-destructive';
+              const term = document.createElement('dt'); term.textContent = String(label);
+              const definition = document.createElement('dd'); definition.textContent = String(Number(value) || 0);
+              item.append(term, definition); importResultCounts.append(item);
+            });
+          }
+          importExecuting = false;
+          setImportFeedback();
+          window.requestAnimationFrame(() => importResultTitle.focus({ preventScroll: true }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Η εισαγωγή δεν ολοκληρώθηκε. Κάντε νέα προεπισκόπηση.';
+          const stale = error && 'stale_preview' === error.code;
+          if (stale) {
+            importPlans = null; importModeSection.hidden = true; importPlanSummary.replaceChildren(); importReplaceConfirm.hidden = true; importReplaceInput.checked = false; importExecute.hidden = true;
+            importRegistryNote && (importRegistryNote.hidden = true); importSuccessMessage.hidden = true;
+            importChangeFile.hidden = false; importChangeFile.disabled = false; importSubmit.hidden = false; setImportSubmit(false, 'Νέος έλεγχος αρχείου');
+          } else {
+            importExecute.disabled = false; importChangeFile.disabled = false;
+          }
+          setImportFeedback(message, true); importFeedback?.setAttribute('tabindex', '-1');
+          window.requestAnimationFrame(() => importFeedback?.focus({ preventScroll: true }));
+          importExecuting = false;
+        } finally { importRequest = null; }
+      });
+      const requestImportClose = () => { if (importExecuting || importRequest) { setImportFeedback(importExecuting ? 'Η εισαγωγή βρίσκεται σε εξέλιξη. Περιμένετε το αποτέλεσμα πριν κλείσετε το παράθυρο.' : 'Ο έλεγχος του αρχείου βρίσκεται σε εξέλιξη. Περιμένετε το αποτέλεσμα πριν κλείσετε το παράθυρο.', true); return; } if (importCompleted) { window.location.reload(); return; } resetImportPreview(true); importDialog.close(); };
+      importClose?.addEventListener('click', requestImportClose);
+      importCancelButtons.forEach((button) => button.addEventListener('click', requestImportClose));
+      importDialog.addEventListener('cancel', (event) => { event.preventDefault(); requestImportClose(); });
+      importDialog.addEventListener('close', () => { if (!importExecuting) { resetImportPreview(true); importButton.focus({ preventScroll: true }); } });
     }
     bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
     bulkExportForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });

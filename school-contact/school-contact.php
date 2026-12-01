@@ -35,7 +35,7 @@ function sc21_get_options(): array {
 function sc21_update_options( array $options ): bool {
 	$options = wp_parse_args( $options, sc21_defaults() );
 	$current = get_option( SC21_OPTION, array() );
-	if ( is_array( $current ) && $current == $options ) {
+	if ( is_array( $current ) && $current === $options ) {
 		return true;
 	}
 	return update_option( SC21_OPTION, $options );

@@ -16,6 +16,7 @@ add_action( 'admin_post_sc21_download_staff_export', 'sc21_download_staff_export
 add_action( 'admin_post_sc21_download_selected_staff_export', 'sc21_download_selected_staff_export' );
 add_action( 'admin_post_sc21_inspect_staff_upload', 'sc21_inspect_staff_upload' );
 add_action( 'wp_ajax_sc21_validate_staff_upload', 'sc21_validate_staff_upload_ajax' );
+add_action( 'wp_ajax_sc21_execute_staff_import', 'sc21_execute_staff_import_ajax' );
 
 function sc21_admin_menu(): void {
 	add_menu_page( __( 'Επικοινωνία με το σχολείο', 'school-contact' ), __( 'Επικοινωνία με το σχολείο', 'school-contact' ), 'manage_options', 'sc21-school-communication', 'sc21_admin_page', SC21_PLUGIN_URL . 'assets/icon-monochrome.svg', 80 );
@@ -25,7 +26,7 @@ function sc21_admin_assets( string $hook ): void {
 	if ( 'toplevel_page_sc21-school-communication' === $hook ) {
 		wp_enqueue_style( 'sc21-admin', SC21_PLUGIN_URL . 'assets/style.css', array(), (string) filemtime( __DIR__ . '/assets/style.css' ) );
 		wp_enqueue_script( 'sc21-admin', SC21_PLUGIN_URL . 'assets/admin.js', array(), (string) filemtime( __DIR__ . '/assets/admin.js' ), true );
-		wp_add_inline_script( 'sc21-admin', 'window.sc21ExcelPreview = ' . wp_json_encode( array( 'url' => admin_url( 'admin-ajax.php' ), 'nonce' => wp_create_nonce( 'sc21_validate_staff_upload' ) ) ) . ';', 'before' );
+		wp_add_inline_script( 'sc21-admin', 'window.sc21ExcelPreview = ' . wp_json_encode( array( 'url' => admin_url( 'admin-ajax.php' ), 'nonce' => wp_create_nonce( 'sc21_validate_staff_upload' ), 'executeNonce' => wp_create_nonce( 'sc21_execute_staff_import' ) ) ) . ';', 'before' );
 	}
 }
 

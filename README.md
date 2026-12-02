@@ -17,7 +17,8 @@ native PHP, HTML, CSS, and minimal vanilla JavaScript.
 
 - A responsive `[school_communication]` contact form with grouped native recipient selection and recipient guidance.
 - Administration for school-unit details, an optional principal/director name, and available staff recipients.
-- Staff search, filtering, sorting, advisory duplicate warnings, and protection against closing an edited staff form accidentally.
+- Staff search, filtering, sorting, multi-row selection, bulk actions, advisory duplicate warnings, and protection against closing an edited staff form accidentally.
+- Official Excel template download, full and selected-staff export, and validated staff import with Append, Merge, and Replace modes.
 - Staff recipients may have an official email, an approved alternative email, or both; they are publicly selectable only when available and they have at least one valid address.
 - Secure server-side recipient resolution; recipient email addresses are never put in public markup.
 - Plain-text UTF-8 WordPress email with school-unit identity, a clear reply instruction, and the parent email as Reply-To.
@@ -26,9 +27,22 @@ native PHP, HTML, CSS, and minimal vanilla JavaScript.
 
 ## Requirements
 
-Tested with WordPress 6.8.3 and PHP 8.3. A working WordPress mail transport is
-required for delivery. The plugin has no Composer, npm, framework, or custom
-database-table dependency.
+SchoolContact has been tested with WordPress 6.8.3 and PHP 8.3. A working
+WordPress mail transport is required for delivery. The plugin has no npm,
+framework, or custom database-table dependency.
+
+### Excel features
+
+Excel template, export, validation, preview, and import require PHP 8.2 or
+later, plus these PHP extensions: `ctype`, `dom`, `fileinfo`, `filter`, `gd`,
+`iconv`, `libxml`, `mbstring`, `simplexml`, `xml`, `xmlreader`, `xmlwriter`,
+`zip`, and `zlib`. These are the runtime requirements declared by the bundled
+PhpSpreadsheet dependency.
+
+Production Composer dependencies, including PhpSpreadsheet, are bundled in the
+plugin ZIP. Do not run Composer on the hosting server. If the Excel runtime is
+not available, SchoolContact keeps its other functionality available and shows
+an administrator-facing explanation instead of Excel controls.
 
 ## Release availability
 
@@ -44,7 +58,7 @@ prevent the check without affecting the plugin's core functionality.
 
 ## Installation
 
-1. Download the installation ZIP and upload it through **Plugins - Add New - Upload Plugin**, or copy `school-contact/` into `wp-content/plugins/school-contact`.
+1. Download the published SchoolContact installation ZIP and upload it through **Plugins - Add New - Upload Plugin**, or copy `school-contact/` into `wp-content/plugins/school-contact`.
 2. Activate **SchoolContact** from **Plugins**.
 3. Open **Επικοινωνία με το σχολείο** in the WordPress administration menu.
 4. Under **Γενικές ρυθμίσεις**, configure the school-unit display name, optional principal/director name, and school-unit administration email address.
@@ -57,9 +71,53 @@ configured mail system.
 ## Updating
 
 Before updating, create a backup and use a published installation ZIP through
-the normal WordPress plugin update or replacement workflow. Then confirm the
-configuration and send a controlled test message through the configured mail
-system.
+the normal WordPress plugin update or replacement workflow. The v1.2.0 upgrade
+from v1.1.0 preserves existing school settings and staff records, including
+their categories, specialties, availability, and recipient email addresses.
+Then confirm the configuration and send a controlled test message through the
+configured mail system.
+
+## Staff Excel workflow
+
+From **Staff**, download the official Excel template for a new list, export all
+staff for a complete copy of the registry, or export selected staff for a
+smaller working list. The template starts with 100 prepared data rows. Use only
+data rows 5–504: a worksheet that extends beyond row 504 is rejected, and it
+may contain no more than 500 nonempty staff records. The upload must be no
+larger than 2 MiB.
+
+Each populated row needs a staff name, category, specialty, and availability.
+The classroom and both email fields are optional, but an available member needs
+at least one valid recipient email. The supported
+categories are classroom leads, specialist teachers, and other staff; the
+availability values are Available and Unavailable. An available staff member
+needs at least one valid official or approved alternative recipient email.
+Completely empty rows are ignored. Any invalid row must be corrected before the
+import can continue.
+
+Exports include hidden record identifiers. Do not edit those identifiers, and
+use identifier-bearing exports only with the installation that created them.
+The identifiers—not names or email addresses—recognize existing staff. Duplicate
+names and shared email addresses are allowed. Re-importing UUID-free template
+rows can create additional records.
+
+An Excel export is not a database backup or an automatic restoration mechanism.
+If a staff record was deleted after an export was created, its old identifier is
+rejected during import; the export cannot necessarily restore that record. Make
+a database backup before a destructive Replace operation, and ensure the
+workbook contains every staff member to retain. Do not edit or remove hidden
+identifiers as a recovery method.
+
+The preview makes no changes. Review its row feedback and planned counts before
+choosing a mode:
+
+- **Append new records** adds only new records. Recognized existing records are skipped.
+- **Append and update** adds new records and updates recognized existing records. Existing staff absent from the workbook remain unchanged.
+- **Replace registry** leaves only the records in the workbook. Existing staff absent from it are deleted. This cannot be undone: use a full export or otherwise ensure the workbook contains every staff record to retain.
+
+If the workbook or registry changes after preview, the preview is stale. Check
+the file again before executing it. SchoolContact does not provide Undo, import
+history, or automatic backups.
 
 The public privacy wording is provisional and should be approved by the school
 unit before publication. Alternative staff addresses require school-unit approval,
@@ -103,6 +161,8 @@ them.
 - Inline validation, duplicate warnings, unsaved-change protection, submission progress, and selected recovery improvements use JavaScript. Without JavaScript, the native form and server validation remain available; some rejected submissions cannot retain values. Expired forms and submissions rejected for security reasons may require the user to enter values again.
 - Transient-backed rate limits are intentionally non-atomic across simultaneous requests.
 - Theme and accessibility checks are representative, not a guarantee of universal theme compatibility or complete WCAG conformance.
+- Excel imports are limited to data rows 5–504, no more than 500 nonempty records, and 2 MiB. A preview can become stale when the workbook or staff registry changes and must then be checked again.
+- Replace is irreversible. SchoolContact does not retain import history, automatic backups, or an Undo action.
 
 ## Local development
 

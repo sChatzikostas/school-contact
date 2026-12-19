@@ -18,6 +18,8 @@ define( 'SC21_OPTION', 'sc21_options' );
 define( 'SC21_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SC21_REPOSITORY_URL', 'https://github.com/sChatzikostas/school-contact' );
 
+require_once __DIR__ . '/persistence.php';
+
 function sc21_defaults(): array {
 	return array(
 		'school_name' => '',
@@ -30,15 +32,6 @@ function sc21_defaults(): array {
 function sc21_get_options(): array {
 	$options = get_option( SC21_OPTION, array() );
 	return wp_parse_args( is_array( $options ) ? $options : array(), sc21_defaults() );
-}
-
-function sc21_update_options( array $options ): bool {
-	$options = wp_parse_args( $options, sc21_defaults() );
-	$current = get_option( SC21_OPTION, array() );
-	if ( is_array( $current ) && $current === $options ) {
-		return true;
-	}
-	return update_option( SC21_OPTION, $options );
 }
 
 function sc21_categories(): array {
@@ -66,8 +59,9 @@ function sc21_valid_staff( array $staff ): bool {
 }
 
 function sc21_activate(): void {
-	if ( false === get_option( SC21_OPTION, false ) ) {
-		add_option( SC21_OPTION, sc21_defaults(), '', false );
+	$snapshot = sc21_option_snapshot();
+	if ( ! is_wp_error( $snapshot ) && ! $snapshot['exists'] ) {
+		sc21_option_compare_and_swap( $snapshot, sc21_defaults(), false );
 	}
 }
 

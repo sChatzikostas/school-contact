@@ -24,6 +24,7 @@ function sc21_excel_upload_error_message( string $error ): string {
 		'formula_cell'         => __( 'Το αρχείο Excel περιέχει τύπο σε πεδίο προσωπικού. Χρησιμοποιήστε μόνο τιμές κειμένου.', 'school-contact' ),
 		'unsupported_schema'   => __( 'Το αρχείο δεν ακολουθεί το εγκεκριμένο πρότυπο προσωπικού SchoolContact.', 'school-contact' ),
 		'unreadable_workbook'  => __( 'Το αρχείο Excel δεν ήταν δυνατό να αναγνωστεί με ασφάλεια.', 'school-contact' ),
+		'persistence'          => __( 'Δεν ήταν δυνατή η ανάγνωση των δεδομένων. Δοκιμάστε ξανά.', 'school-contact' ),
 		'runtime'              => __( 'Η λειτουργία Excel δεν είναι διαθέσιμη στο περιβάλλον του διακομιστή.', 'school-contact' ),
 	);
 
@@ -560,7 +561,9 @@ function sc21_verify_staff_import_preview_token( string $token, string $file_has
 function sc21_prepare_staff_import( string $path, string $mode, bool $with_tokens = false ) {
 	$inspection = sc21_inspect_staff_workbook( $path );
 	if ( is_wp_error( $inspection ) ) { return $inspection; }
-	$options = sc21_get_options();
+	$snapshot = sc21_option_snapshot();
+	if ( is_wp_error( $snapshot ) ) { return $snapshot; }
+	$options = $snapshot['options'];
 	$staff = array_values( array_filter( $options['staff'] ?? array(), 'is_array' ) );
 	$validation = sc21_validate_staff_import_identity( $inspection['records'], sc21_validate_staff_import_records( $inspection['records'] ), (string) $inspection['origin'], $staff );
 	if ( $validation['invalid'] || ! $validation['total'] ) { return array( 'validation' => $validation ); }
@@ -600,7 +603,8 @@ function sc21_validate_staff_upload_ajax(): void {
 		}
 	}
 	if ( is_wp_error( $preview ) ) {
-		wp_send_json_error( array( 'code' => $preview->get_error_code(), 'message' => sc21_excel_upload_error_message( $preview->get_error_code() ) ), 422 );
+		$code = $preview->get_error_code();
+		wp_send_json_error( array( 'code' => $code, 'message' => sc21_excel_upload_error_message( $code ) ), 'persistence' === $code ? 500 : 422 );
 	}
 
 	$response = $preview['validation'];
@@ -630,7 +634,11 @@ function sc21_execute_staff_import_ajax(): void {
 	}
 	try {
 		$file_hash = hash_file( 'sha256', $file['tmp_name'] );
-		$options = sc21_get_options();
+		$snapshot = sc21_option_snapshot();
+		if ( is_wp_error( $snapshot ) ) {
+			wp_send_json_error( array( 'code' => 'persistence', 'message' => __( 'Η ανάγνωση των δεδομένων απέτυχε.', 'school-contact' ) ), 500 );
+		}
+		$options = $snapshot['options'];
 		$staff = array_values( array_filter( $options['staff'] ?? array(), 'is_array' ) );
 		$fingerprint = sc21_staff_registry_fingerprint( $staff );
 		if ( ! is_string( $file_hash ) || ! sc21_verify_staff_import_preview_token( $token, $file_hash, $fingerprint, $mode ) ) {
@@ -650,15 +658,18 @@ function sc21_execute_staff_import_ajax(): void {
 		}
 		$counts = $plan['counts'];
 		if ( ! sc21_staff_registries_equal( $plan['registry'], $staff ) ) {
-			$current = sc21_get_options();
-			$current_staff = array_values( array_filter( $current['staff'] ?? array(), 'is_array' ) );
-			if ( ! hash_equals( $fingerprint, sc21_staff_registry_fingerprint( $current_staff ) ) ) {
-				wp_send_json_error( array( 'code' => 'stale_preview', 'message' => __( 'Το μητρώο προσωπικού άλλαξε. Κάντε νέα προεπισκόπηση πριν από την εισαγωγή.', 'school-contact' ) ), 409 );
-			}
-			$current['staff'] = $plan['registry'];
-			if ( ! sc21_update_options( $current ) ) {
-				wp_send_json_error( array( 'code' => 'persistence', 'message' => __( 'Η εισαγωγή δεν αποθηκεύτηκε. Δεν εμφανίστηκε επιτυχής ολοκλήρωση.', 'school-contact' ) ), 500 );
-			}
+			$options['staff'] = $plan['registry'];
+			$result = sc21_option_compare_and_swap( $snapshot, $options, true, static function ( $filtered ) use ( $plan ): bool {
+				return is_array( $filtered ) && isset( $filtered['staff'] ) && $filtered['staff'] === $plan['registry'];
+			} );
+		} else {
+			$result = sc21_option_check_snapshot( $snapshot );
+		}
+		if ( 'conflict' === $result ) {
+			wp_send_json_error( array( 'code' => 'stale_preview', 'message' => __( 'Τα δεδομένα άλλαξαν. Κάντε νέα προεπισκόπηση πριν από την εισαγωγή.', 'school-contact' ) ), 409 );
+		}
+		if ( 'error' === $result ) {
+			wp_send_json_error( array( 'code' => 'persistence', 'message' => __( 'Η εισαγωγή δεν αποθηκεύτηκε. Δεν εμφανίστηκε επιτυχής ολοκλήρωση.', 'school-contact' ) ), 500 );
 		}
 		wp_send_json_success( array( 'mode' => $mode, 'counts' => $counts, 'message' => __( 'Η εισαγωγή προσωπικού ολοκληρώθηκε.', 'school-contact' ) ) );
 	} finally {

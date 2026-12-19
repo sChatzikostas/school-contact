@@ -84,8 +84,34 @@ function sc21_staff_state_args( array $state, bool $include_search = true ): arr
 }
 
 function sc21_staff_context_fields( array $state ): void {
+	sc21_snapshot_field();
 	foreach ( sc21_staff_state_args( $state, true ) as $key => $value ) { printf( '<input type="hidden" name="%1$s" value="%2$s">', esc_attr( $key ), esc_attr( $value ) ); }
 	printf( '<input type="hidden" name="sc21_enhanced" value="0">' );
+}
+
+function sc21_snapshot_field(): void {
+	global $sc21_admin_snapshot;
+	if ( is_array( $sc21_admin_snapshot ) ) {
+		printf( '<input type="hidden" name="sc21_snapshot" value="%s">', esc_attr( $sc21_admin_snapshot['token'] ) );
+	}
+}
+
+function sc21_mutation_snapshot( string $tab ): array {
+	$snapshot = sc21_option_snapshot();
+	if ( is_wp_error( $snapshot ) ) { sc21_admin_redirect( 'persistence_error', $tab ); }
+	$token = sc21_admin_post_string( 'sc21_snapshot' );
+	if ( null === $token || ! hash_equals( $snapshot['token'], $token ) ) { sc21_admin_redirect( 'persistence_conflict', $tab ); }
+	return $snapshot;
+}
+
+function sc21_mutation_save( array $snapshot, array $options, string $tab ): void {
+	$result = sc21_option_compare_and_swap( $snapshot, $options );
+	sc21_mutation_result( $result, $tab );
+}
+
+function sc21_mutation_result( string $result, string $tab ): void {
+	if ( 'conflict' === $result ) { sc21_admin_redirect( 'persistence_conflict', $tab ); }
+	if ( 'error' === $result ) { sc21_admin_redirect( 'persistence_error', $tab ); }
 }
 
 function sc21_staff_redirect( string $notice, array $args = array() ): void {
@@ -185,11 +211,12 @@ function sc21_save_general(): void {
 	if ( $errors ) {
 		sc21_general_validation_redirect( $errors );
 	}
-	$options                = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'settings' );
+	$options = $snapshot['options'];
 	$options['school_name'] = $sanitized_school_name;
 	$options['admin_email'] = sanitize_email( $admin_email );
 	$options['principal_name'] = sanitize_text_field( $principal_name );
-	if ( ! sc21_update_options( $options ) ) { sc21_admin_redirect( 'persistence_error', 'settings' ); }
+	sc21_mutation_save( $snapshot, $options, 'settings' );
 	sc21_admin_redirect( 'general_saved', 'settings' );
 }
 
@@ -313,7 +340,8 @@ function sc21_save_staff(): void {
 	if ( null === $id || ( '' !== $id && ! preg_match( '/^[a-f0-9-]{36}$/i', $id ) ) ) {
 		sc21_staff_redirect( 'staff_error' );
 	}
-	$options = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'staff' );
+	$options = $snapshot['options'];
 	$exists  = false;
 	foreach ( $options['staff'] as $saved_staff ) {
 		if ( is_array( $saved_staff ) && $id === ( $saved_staff['id'] ?? '' ) ) {
@@ -342,7 +370,7 @@ function sc21_save_staff(): void {
 	if ( ! $updated ) {
 		$options['staff'][] = $staff;
 	}
-	if ( ! sc21_update_options( $options ) ) { sc21_staff_redirect( 'persistence_error' ); }
+	sc21_mutation_save( $snapshot, $options, 'staff' );
 	sc21_staff_redirect( $updated ? 'staff_updated' : 'staff_added' );
 }
 
@@ -354,7 +382,8 @@ function sc21_toggle_staff(): void {
 		sc21_staff_redirect( 'staff_error' );
 	}
 	check_admin_referer( 'sc21_toggle_staff_' . $id );
-	$options = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'staff' );
+	$options = $snapshot['options'];
 	foreach ( $options['staff'] as $index => $staff ) {
 		if ( ! is_array( $staff ) || $id !== ( $staff['id'] ?? '' ) ) {
 			continue;
@@ -363,7 +392,7 @@ function sc21_toggle_staff(): void {
 			sc21_staff_redirect( 'missing_email' );
 		}
 		$options['staff'][ $index ]['active'] = '1' === $active;
-		if ( ! sc21_update_options( $options ) ) { sc21_staff_redirect( 'persistence_error' ); }
+		sc21_mutation_save( $snapshot, $options, 'staff' );
 		sc21_staff_redirect( '1' === $active ? 'staff_available' : 'staff_unavailable' );
 	}
 	sc21_staff_redirect( 'staff_error' );
@@ -376,7 +405,8 @@ function sc21_delete_staff(): void {
 		sc21_staff_redirect( 'staff_error' );
 	}
 	check_admin_referer( 'sc21_delete_staff_' . $id );
-	$options          = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'staff' );
+	$options = $snapshot['options'];
 	$found            = false;
 	$options['staff'] = array_values( array_filter( $options['staff'], static function ( $staff ) use ( $id, &$found ): bool {
 		if ( is_array( $staff ) && $id === ( $staff['id'] ?? '' ) ) {
@@ -388,7 +418,7 @@ function sc21_delete_staff(): void {
 	if ( ! $found ) {
 		sc21_staff_redirect( 'staff_error' );
 	}
-	if ( ! sc21_update_options( $options ) ) { sc21_staff_redirect( 'persistence_error' ); }
+	sc21_mutation_save( $snapshot, $options, 'staff' );
 	sc21_staff_redirect( 'staff_deleted' );
 }
 
@@ -407,7 +437,8 @@ function sc21_bulk_delete_staff(): void {
 		$ids[] = $submitted_id;
 	}
 	$ids     = array_values( array_unique( $ids ) );
-	$options = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'staff' );
+	$options = $snapshot['options'];
 	$found   = array();
 	foreach ( $options['staff'] as $staff ) {
 		if ( is_array( $staff ) && isset( $staff['id'] ) && is_string( $staff['id'] ) && in_array( $staff['id'], $ids, true ) ) {
@@ -418,9 +449,7 @@ function sc21_bulk_delete_staff(): void {
 		sc21_staff_redirect( 'staff_error' );
 	}
 	$options['staff'] = array_values( array_filter( $options['staff'], static fn( $staff ): bool => ! is_array( $staff ) || ! in_array( $staff['id'] ?? '', $ids, true ) ) );
-	if ( ! sc21_update_options( $options ) ) {
-		sc21_staff_redirect( 'persistence_error' );
-	}
+	sc21_mutation_save( $snapshot, $options, 'staff' );
 	sc21_staff_redirect( 'staff_bulk_deleted', array( 'sc21_deleted_count' => count( $ids ) ) );
 }
 
@@ -448,7 +477,8 @@ function sc21_bulk_toggle_staff( bool $active ): void {
 		$ids[] = $submitted_id;
 	}
 	$ids     = array_values( array_unique( $ids ) );
-	$options = sc21_get_options();
+	$snapshot = sc21_mutation_snapshot( 'staff' );
+	$options = $snapshot['options'];
 	$found   = array();
 	foreach ( $options['staff'] as $staff ) {
 		if ( is_array( $staff ) && isset( $staff['id'] ) && is_string( $staff['id'] ) && in_array( $staff['id'], $ids, true ) ) {
@@ -482,11 +512,10 @@ function sc21_bulk_toggle_staff( bool $active ): void {
 		'sc21_skipped_count'   => $skipped,
 	);
 	if ( ! $changed ) {
+		sc21_mutation_result( sc21_option_check_snapshot( $snapshot ), 'staff' );
 		sc21_staff_redirect( $active ? 'staff_bulk_activation_no_changes' : 'staff_bulk_deactivation_no_changes', $args );
 	}
-	if ( ! sc21_update_options( $options ) ) {
-		sc21_staff_redirect( 'persistence_error' );
-	}
+	sc21_mutation_save( $snapshot, $options, 'staff' );
 	sc21_staff_redirect( $active ? 'staff_bulk_activated' : 'staff_bulk_deactivated', $args );
 }
 
@@ -570,13 +599,14 @@ function sc21_admin_notice(): void {
 		'missing_email'     => __( 'Ένα διαθέσιμο μέλος προσωπικού χρειάζεται τουλάχιστον μία έγκυρη διεύθυνση email.', 'school-contact' ),
 		'staff_validation'  => __( 'Ελέγξτε τα επισημασμένα πεδία πριν αποθηκεύσετε την καταχώριση.', 'school-contact' ),
 		'staff_error'       => __( 'Η ενέργεια δεν ήταν έγκυρη.', 'school-contact' ),
+		'persistence_conflict' => __( 'Τα δεδομένα άλλαξαν. Επαναφορτώστε τη σελίδα, ελέγξτε τις αλλαγές και προσπαθήστε ξανά.', 'school-contact' ),
 		'persistence_error' => __( 'Η αποθήκευση δεν ολοκληρώθηκε. Παρακαλούμε δοκιμάστε ξανά.', 'school-contact' ),
 	);
 	if ( isset( $messages[ $notice ] ) ) {
 		if ( sc21_has_contextual_validation_feedback( $notice ) ) {
 			return;
 		}
-		$error = str_ends_with( $notice, 'error' ) || in_array( $notice, array( 'general_validation', 'invalid_staff', 'invalid_email', 'missing_email', 'staff_validation', 'persistence_error' ), true );
+		$error = str_ends_with( $notice, 'error' ) || in_array( $notice, array( 'general_validation', 'invalid_staff', 'invalid_email', 'missing_email', 'staff_validation', 'persistence_error', 'persistence_conflict' ), true );
 		printf( '<div class="notice %1$s is-dismissible"><p>%2$s</p></div>', esc_attr( $error ? 'notice-error' : 'notice-success' ), esc_html( $messages[ $notice ] ) );
 	}
 }
@@ -723,7 +753,10 @@ function sc21_staff_sort_heading( string $label, string $key, array $state, stri
 
 function sc21_admin_page(): void {
 	sc21_require_admin();
-	$options = sc21_get_options();
+	global $sc21_admin_snapshot;
+	$sc21_admin_snapshot = sc21_option_snapshot();
+	if ( is_wp_error( $sc21_admin_snapshot ) ) { wp_die( esc_html__( 'Δεν ήταν δυνατή η ανάγνωση των δεδομένων.', 'school-contact' ) ); }
+	$options = $sc21_admin_snapshot['options'];
 	$tab     = sc21_admin_tab();
 	?>
 	<div class="wrap sc21-admin" data-sc21-state-scope="<?php echo esc_attr( (string) get_current_user_id() ); ?>">
@@ -743,7 +776,7 @@ function sc21_admin_page(): void {
 					<h2 id="sc21-settings-heading"><?php esc_html_e( 'Γενικές ρυθμίσεις', 'school-contact' ); ?></h2>
 					<form id="sc21-general-settings-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 						<input type="hidden" name="action" value="sc21_save_general">
-						<?php wp_nonce_field( 'sc21_save_general' ); ?>
+						<?php sc21_snapshot_field(); wp_nonce_field( 'sc21_save_general' ); ?>
 						<div id="sc21-settings-validation-summary" class="sc21-editor-validation-summary" role="alert" tabindex="-1"<?php echo $settings_errors ? '' : ' hidden'; ?>><p><?php esc_html_e( 'Ελέγξτε τα επισημασμένα πεδία πριν αποθηκεύσετε τις ρυθμίσεις.', 'school-contact' ); ?></p></div>
 						<section class="sc21-settings-section" aria-labelledby="sc21-school-details-heading">
 							<h3 id="sc21-school-details-heading"><?php esc_html_e( 'Στοιχεία σχολικής μονάδας', 'school-contact' ); ?></h3>

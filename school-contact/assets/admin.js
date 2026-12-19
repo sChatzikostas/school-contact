@@ -201,9 +201,10 @@
       });
     };
     let appliedFilterSignature = null;
-    const apply = (preserveSelection = false) => {
-      const filterSignature = `${search.value.trim()}\u0000${category.value}\u0000${availability}`;
-      if (!preserveSelection && appliedFilterSignature !== null && appliedFilterSignature !== filterSignature) selectedStaffIds.clear();
+    const apply = () => {
+      clearTimeout(timer);
+      const filterSignature = `${normalize(search.value)}\u0000${category.value}\u0000${availability}`;
+      if (appliedFilterSignature !== null && appliedFilterSignature !== filterSignature) selectedStaffIds.clear();
       appliedFilterSignature = filterSignature;
       const term = normalize(search.value); let visibleCount = 0;
       rows.forEach((row) => {
@@ -269,6 +270,7 @@
       selectedStaffIds.forEach((id) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'staff_ids[]'; input.value = id; bulkForm.append(input); });
     };
     bulkDeleteButton?.addEventListener('click', () => {
+      apply();
       if (!selectedStaffIds.size || !bulkDeleteDialog?.showModal) return;
       const labels = deleteLabels(selectedStaffIds.size);
       if (bulkDeleteMessage) bulkDeleteMessage.textContent = labels.message;
@@ -520,9 +522,9 @@
       importDialog.addEventListener('cancel', (event) => { event.preventDefault(); requestImportClose(); });
       importDialog.addEventListener('close', () => { if (!importExecuting) { resetImportPreview(true); importButton.focus({ preventScroll: true }); } });
     }
-    bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
-    bulkExportForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });
-    bulkDeleteForm?.addEventListener('submit', (event) => { if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkDeleteForm); });
+    bulkToggleForms.forEach((bulkForm) => bulkForm.addEventListener('submit', (event) => { apply(); if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkForm); }));
+    bulkExportForm?.addEventListener('submit', (event) => { apply(); if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkExportForm); });
+    bulkDeleteForm?.addEventListener('submit', (event) => { apply(); if (!selectedStaffIds.size) { event.preventDefault(); return; } syncBulkFields(bulkDeleteForm); });
     const editorForm = editor?.querySelector('form');
     if (editorForm) {
       const summary = editorForm.querySelector('#sc21-editor-validation-summary');
@@ -658,7 +660,7 @@
         url.searchParams.set('sc21_order', serverOrder.toLowerCase());
         window.history.replaceState(null, '', url.toString());
         sortRows();
-        apply(true);
+        apply();
         return;
       }
       const url = canonicalUrl(link.href); returnFocus = validFocus(focusFromLink(link)); writeTransfer(returnFocus, { orderby: sortKeys.includes(url.searchParams.get('sc21_orderby')) ? url.searchParams.get('sc21_orderby') : serverOrderby, order: url.searchParams.get('sc21_order')?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC' }, destinationFromUrl(url)); event.preventDefault(); window.location.href = url.toString();

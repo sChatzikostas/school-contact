@@ -1,0 +1,36 @@
+services:
+  db:
+    image: mariadb:10.11.14
+    environment:
+      MARIADB_DATABASE: sc002_test
+      MARIADB_USER: sc002_test
+      MARIADB_PASSWORD: sc002_synthetic
+      MARIADB_ROOT_PASSWORD: sc002_synthetic_root
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  wordpress:
+    image: wordpress:6.8.3-php8.3-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: sc002_test
+      WORDPRESS_DB_USER: sc002_test
+      WORDPRESS_DB_PASSWORD: sc002_synthetic
+      WP_ENVIRONMENT_TYPE: local
+      SC002_TEST_ONLY: "isolated-sc002"
+    volumes:
+      - ../school-contact:/var/www/html/wp-content/plugins/school-contact:ro
+      - ../docker/mu-plugins/local-mail.php:/var/www/html/wp-content/mu-plugins/local-mail.php:ro
+      - ./sc002-barrier.php:/var/www/html/wp-content/mu-plugins/sc002-barrier.php:ro
+      - .:/sc002-tests:ro
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+volumes:
+  db:

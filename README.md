@@ -183,6 +183,38 @@ errors publicly.
 Stop the environment with `docker compose down`. The named MariaDB volume keeps
 local data. Never reuse local credentials outside development.
 
+### Engineering and validation
+
+The entry point `school-contact/school-contact.php` loads the administration,
+form, mail, Excel and release-check modules. Settings and staff are stored in a
+WordPress option. Composer pins PhpSpreadsheet in `school-contact/composer.json`;
+its runtime dependencies are already bundled in `school-contact/vendor/`.
+See [AGENTS.md](AGENTS.md) for issue approval, review and handoff gates.
+
+From the repository root, these checks do not start services:
+
+```powershell
+docker compose --env-file .env.example config --quiet
+git diff --check
+git diff --cached --check
+```
+
+The first checks the Compose configuration using example local values; the Git
+commands check unstaged and staged changes respectively for whitespace errors.
+Check untracked files separately as well. With the local environment already
+running, PHP syntax can be checked for each first-party plugin file with:
+
+```powershell
+Get-ChildItem school-contact/*.php | ForEach-Object { docker compose exec -T wordpress php -l "/var/www/html/wp-content/plugins/school-contact/$($_.Name)" }
+```
+
+Inspect every lint result: the loop does not aggregate command exit codes.
+Syntax and configuration checks do not exercise WordPress behavior. Use synthetic
+data and Mailpit for issue-specific manual regression and integration checks;
+record the actual results. No first-party automated regression harness is included
+at this baseline; its development belongs to SC-012. The Compose environment uses
+WordPress 6.8.3 and PHP 8.3, which are tested versions, not declared minimums.
+
 ## Author and license
 
 Design and development: Sotiris Chatzikostas

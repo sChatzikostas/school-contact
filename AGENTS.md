@@ -1,0 +1,11 @@
+# SchoolContact engineering workflow
+
+- The repository and approved issue define the work; `README.md`, `README.el.md`, `CHANGELOG.md`, the plugin source and `compose.yaml` record existing behavior and decisions. Resolve conflicts with the Technical Owner, Sotiris Chatzikostas; do not infer new requirements.
+- Start implementation only after the Technical Owner approves the issue scope and its Ready gate: evidence, exclusions, acceptance criteria, validation, dependencies and decisions. Record the base SHA, implementation owner and independent reviewer.
+- Keep each change within its issue, on an isolated branch and worktree from the approved base. Run genuinely independent tasks concurrently only when their scopes and dependencies permit it; coordinate integration and avoid overwriting others' work.
+- Use RTK for supported read-only discovery when available and CodeGraph for relevant structural discovery when an index exists. Verify findings in actual source; do not create an index unnecessarily. Inspect full source and the complete unfiltered diff, including new files.
+- Preserve existing WordPress/PHP behavior and compatibility, the documented Excel requirements, bundled dependencies and bilingual documentation unless the approved issue changes them. Do not invent supported minimum versions.
+- Validate the changed behavior and affected regression and integration paths in a safe local environment, using synthetic data and captured mail. Record actual commands, results and gaps; distinguish static/documentation checks from runtime tests. The regression harness is tracked separately in SC-012.
+- An independent reviewer other than the implementer must review the complete change and validation evidence; address findings before handoff.
+- Keep the GitHub issue and project status current: move approved work to In Progress at implementation, record progress, validation and review, and move to Awaiting Approval only after acceptance criteria and independent review pass. Report unavailable project updates and exact fallback commands.
+- Obtain explicit Technical Owner acceptance before any commit, push or merge. Releases and deployment require separate approval. Never expose credentials, personal information or private logs in source, issues or handoffs; use synthetic data.
